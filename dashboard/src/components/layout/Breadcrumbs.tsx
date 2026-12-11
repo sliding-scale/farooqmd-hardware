@@ -1,8 +1,9 @@
 import { useConvexConnectionState } from "convex/react";
-import { PanelLeft, Search } from "lucide-react";
+import { PanelLeft } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { convexClient } from "../../lib/convex";
 import { breadcrumbsFor } from "../../nav";
+import { GlobalSearch } from "./GlobalSearch";
 
 function ConnectionStatus() {
   const { isWebSocketConnected, hasEverConnected } = useConvexConnectionState();
@@ -19,15 +20,27 @@ function ConnectionStatus() {
   );
 }
 
-export function Breadcrumbs() {
+export function Breadcrumbs({
+  collapsed,
+  onToggleSidebar,
+}: {
+  collapsed: boolean;
+  onToggleSidebar: () => void;
+}) {
   const { pathname } = useLocation();
   const crumbs = breadcrumbsFor(pathname);
 
   return (
-    <div className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 px-4">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700">
+    <div className="relative z-50 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+      <button
+        type="button"
+        aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
+        aria-expanded={!collapsed}
+        onClick={onToggleSidebar}
+        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+      >
         <PanelLeft className="size-4" strokeWidth={1.75} />
-      </span>
+      </button>
       <span className="h-6 w-px shrink-0 bg-slate-200" aria-hidden />
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
         {crumbs.map((crumb, index) => {
@@ -49,15 +62,7 @@ export function Breadcrumbs() {
         })}
       </nav>
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        <label className="relative block w-72">
-          <span className="sr-only">Search</span>
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            placeholder="Search products, invoices, parties"
-            className="h-9 w-full rounded-full border border-slate-200 bg-slate-50 pr-4 pl-10 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-300 focus:bg-white"
-          />
-        </label>
+        {convexClient ? <GlobalSearch /> : null}
         {convexClient ? (
           <ConnectionStatus />
         ) : (

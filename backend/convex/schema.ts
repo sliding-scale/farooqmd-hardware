@@ -32,16 +32,25 @@ export default defineSchema({
     .index("by_type", ["type"])
     .index("by_code", ["code"]),
 
-  categories: defineTable({ name: v.string() }),
-  brands: defineTable({ name: v.string() }),
+  categories: defineTable({
+    name: v.string(),
+    description: v.optional(v.string()),
+  }),
+  brands: defineTable({
+    name: v.string(),
+    description: v.optional(v.string()),
+  }),
   units: defineTable({ name: v.string() }),
 
   products: defineTable({
     sku: v.string(),
     name: v.string(),
+    location: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
     brandId: v.optional(v.id("brands")),
-    unitId: v.id("units"),
+    unitId: v.optional(v.id("units")),
+    packSize: v.optional(v.number()),
+    imageId: v.optional(v.id("_storage")),
     salePrice: v.number(),
     costPrice: v.number(),
     averageCost: v.number(),
@@ -159,6 +168,32 @@ export default defineSchema({
     sourceId: v.string(),
     note: v.optional(v.string()),
   }).index("by_product", ["productId"]),
+
+  stockAdjustments: defineTable({
+    number: v.string(),
+    date: v.number(),
+    reason: v.union(
+      v.literal("damage"),
+      v.literal("count"),
+      v.literal("expiry"),
+      v.literal("return"),
+      v.literal("loss"),
+      v.literal("found"),
+      v.literal("other"),
+    ),
+    reference: v.optional(v.string()),
+    notes: v.optional(v.string()),
+  }).index("by_date", ["date"]),
+
+  stockAdjustmentLines: defineTable({
+    adjustmentId: v.id("stockAdjustments"),
+    productId: v.id("products"),
+    direction: v.union(v.literal("in"), v.literal("out")),
+    qty: v.number(),
+    qtyBefore: v.number(),
+  })
+    .index("by_adjustment", ["adjustmentId"])
+    .index("by_product", ["productId"]),
 
   expenses: defineTable({
     date: v.number(),

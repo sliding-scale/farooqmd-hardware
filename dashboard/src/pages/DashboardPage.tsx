@@ -7,6 +7,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { formatMoney } from "../lib/money";
 
 type InvoiceStatus = "Paid" | "Partial" | "Unpaid";
 
@@ -91,16 +92,6 @@ const statusClass: Record<InvoiceStatus, string> = {
   Unpaid: "bg-rose-50 text-rose-500",
 };
 
-function money(value: number) {
-  const hasCents = Math.round(value * 100) % 100 !== 0;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: hasCents ? 2 : 0,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
 function StatCard({
   label,
   value,
@@ -164,7 +155,7 @@ export function DashboardPage() {
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           label="Today's sales"
-          value={money(1841)}
+          value={formatMoney(1841)}
           detail="23 invoices issued"
           icon={ShoppingCart}
           iconClass="bg-blue-50 text-blue-500"
@@ -178,21 +169,21 @@ export function DashboardPage() {
         />
         <StatCard
           label="Today's purchases"
-          value={money(960)}
+          value={formatMoney(960)}
           detail="2 supplier bills"
           icon={Box}
           iconClass="bg-sky-50 text-sky-500"
         />
         <StatCard
           label="Stock value"
-          value={money(48250)}
+          value={formatMoney(48250)}
           detail="4 items below reorder level"
           icon={Package}
           iconClass="bg-amber-50 text-amber-500"
         />
         <StatCard
           label="This month's profit"
-          value={money(6735)}
+          value={formatMoney(6735)}
           detail="Up 12% from last month"
           icon={TrendingUp}
           iconClass="bg-blue-50 text-blue-500"
@@ -227,7 +218,7 @@ export function DashboardPage() {
                   </td>
                   <td className="py-3 pr-3 text-slate-600">{invoice.customer}</td>
                   <td className="py-3 pr-3 text-right font-medium text-slate-800">
-                    {money(invoice.amount)}
+                    {formatMoney(invoice.amount)}
                   </td>
                   <td className="py-3 text-right">
                     <span

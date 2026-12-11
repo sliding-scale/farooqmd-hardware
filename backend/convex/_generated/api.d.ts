@@ -8,8 +8,13 @@
  * @module
  */
 
+import type * as adjustments from "../adjustments.js";
+import type * as brands from "../brands.js";
+import type * as categories from "../categories.js";
 import type * as health from "../health.js";
 import type * as parties from "../parties.js";
+import type * as products from "../products.js";
+import type * as search from "../search.js";
 
 import type {
   ApiFromModules,
@@ -18,8 +23,13 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  adjustments: typeof adjustments;
+  brands: typeof brands;
+  categories: typeof categories;
   health: typeof health;
   parties: typeof parties;
+  products: typeof products;
+  search: typeof search;
 }>;
 
 /**

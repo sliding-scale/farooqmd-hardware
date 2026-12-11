@@ -2,7 +2,7 @@ import { useMutation } from "convex/react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
-import { partyTypeLabel, partyTypes, type PartyType } from "./partyTypes";
+import { partyTypeClass, partyTypeLabel, partyTypes, type PartyType } from "./partyTypes";
 
 export type PartyDraft = {
   _id: Id<"parties">;
@@ -96,10 +96,8 @@ export function PartyFormModal({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setType(option)}
-                  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
-                    selected
-                      ? "border-blue-600 bg-blue-50 text-blue-700"
-                      : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                  className={`rounded-lg border px-3 py-2 text-sm font-medium ${partyTypeClass[option]} ${
+                    selected ? "ring-2 ring-slate-900/15" : "border-transparent"
                   }`}
                 >
                   {partyTypeLabel[option]}
