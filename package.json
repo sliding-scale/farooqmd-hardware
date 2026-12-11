@@ -1,0 +1,12 @@
+{
+  "name": "stock-sst",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n backend,dashboard -c blue,green \"npm run dev --prefix backend\" \"npm run dev --prefix dashboard\"",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:dashboard": "npm run dev --prefix dashboard"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

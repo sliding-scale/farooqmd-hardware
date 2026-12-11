@@ -1,0 +1,170 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+const paymentStatus = v.union(
+  v.literal("draft"),
+  v.literal("unpaid"),
+  v.literal("partial"),
+  v.literal("paid"),
+);
+
+export default defineSchema({
+  shopSettings: defineTable({
+    shopName: v.string(),
+    currency: v.string(),
+  }),
+
+  parties: defineTable({
+    code: v.string(),
+    name: v.string(),
+    type: v.union(
+      v.literal("customer"),
+      v.literal("vendor"),
+      v.literal("both"),
+    ),
+    phone: v.optional(v.string()),
+    address: v.optional(v.string()),
+    openingBalance: v.number(),
+    notes: v.optional(v.string()),
+    isWalkIn: v.boolean(),
+    isActive: v.boolean(),
+  })
+    .index("by_type", ["type"])
+    .index("by_code", ["code"]),
+
+  categories: defineTable({ name: v.string() }),
+  brands: defineTable({ name: v.string() }),
+  units: defineTable({ name: v.string() }),
+
+  products: defineTable({
+    sku: v.string(),
+    name: v.string(),
+    categoryId: v.optional(v.id("categories")),
+    brandId: v.optional(v.id("brands")),
+    unitId: v.id("units"),
+    salePrice: v.number(),
+    costPrice: v.number(),
+    averageCost: v.number(),
+    reorderLevel: v.number(),
+    qtyOnHand: v.number(),
+    isActive: v.boolean(),
+  })
+    .index("by_sku", ["sku"])
+    .index("by_name", ["name"]),
+
+  accounts: defineTable({
+    name: v.string(),
+    type: v.union(v.literal("cash"), v.literal("bank")),
+    openingBalance: v.number(),
+  }),
+
+  invoices: defineTable({
+    number: v.string(),
+    customerId: v.id("parties"),
+    date: v.number(),
+    source: v.union(v.literal("invoice"), v.literal("pos")),
+    status: paymentStatus,
+    total: v.number(),
+    amountPaid: v.number(),
+  })
+    .index("by_date", ["date"])
+    .index("by_customer", ["customerId"]),
+
+  invoiceLines: defineTable({
+    invoiceId: v.id("invoices"),
+    productId: v.id("products"),
+    qty: v.number(),
+    rate: v.number(),
+    unitCost: v.number(),
+    lineTotal: v.number(),
+  }).index("by_invoice", ["invoiceId"]),
+
+  purchases: defineTable({
+    number: v.string(),
+    vendorId: v.id("parties"),
+    date: v.number(),
+    status: paymentStatus,
+    total: v.number(),
+    amountPaid: v.number(),
+  })
+    .index("by_date", ["date"])
+    .index("by_vendor", ["vendorId"]),
+
+  purchaseLines: defineTable({
+    purchaseId: v.id("purchases"),
+    productId: v.id("products"),
+    qty: v.number(),
+    cost: v.number(),
+    lineTotal: v.number(),
+  }).index("by_purchase", ["purchaseId"]),
+
+  payments: defineTable({
+    partyId: v.id("parties"),
+    accountId: v.id("accounts"),
+    direction: v.union(v.literal("in"), v.literal("out")),
+    amount: v.number(),
+    date: v.number(),
+    invoiceId: v.optional(v.id("invoices")),
+    purchaseId: v.optional(v.id("purchases")),
+    note: v.optional(v.string()),
+  })
+    .index("by_party", ["partyId"])
+    .index("by_date", ["date"]),
+
+  salesReturns: defineTable({
+    number: v.string(),
+    customerId: v.id("parties"),
+    invoiceId: v.optional(v.id("invoices")),
+    date: v.number(),
+    total: v.number(),
+  }).index("by_customer", ["customerId"]),
+
+  salesReturnLines: defineTable({
+    salesReturnId: v.id("salesReturns"),
+    productId: v.id("products"),
+    qty: v.number(),
+    rate: v.number(),
+    unitCost: v.number(),
+    lineTotal: v.number(),
+  }).index("by_return", ["salesReturnId"]),
+
+  purchaseReturns: defineTable({
+    number: v.string(),
+    vendorId: v.id("parties"),
+    purchaseId: v.optional(v.id("purchases")),
+    date: v.number(),
+    total: v.number(),
+  }).index("by_vendor", ["vendorId"]),
+
+  purchaseReturnLines: defineTable({
+    purchaseReturnId: v.id("purchaseReturns"),
+    productId: v.id("products"),
+    qty: v.number(),
+    cost: v.number(),
+    lineTotal: v.number(),
+  }).index("by_return", ["purchaseReturnId"]),
+
+  stockMovements: defineTable({
+    productId: v.id("products"),
+    date: v.number(),
+    qtyDelta: v.number(),
+    unitCost: v.number(),
+    reason: v.union(
+      v.literal("purchase"),
+      v.literal("sale"),
+      v.literal("adjustment"),
+      v.literal("sales_return"),
+      v.literal("purchase_return"),
+    ),
+    sourceId: v.string(),
+    note: v.optional(v.string()),
+  }).index("by_product", ["productId"]),
+
+  expenses: defineTable({
+    date: v.number(),
+    category: v.string(),
+    amount: v.number(),
+    accountId: v.id("accounts"),
+    note: v.optional(v.string()),
+  }).index("by_date", ["date"]),
+});
