@@ -1,15 +1,21 @@
+import { useState } from "react";
 import { Outlet } from "react-router-dom";
 import { convexClient } from "../../lib/convex";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { Sidebar } from "./Sidebar";
 
 export function AppShell() {
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
   return (
     <div className="flex h-full bg-[#1e4bb8] text-slate-900">
-      <Sidebar />
+      <Sidebar collapsed={!sidebarOpen} />
       <div className="flex min-w-0 flex-1 flex-col py-2.5">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] bg-white">
-          <Breadcrumbs />
+          <Breadcrumbs
+            collapsed={!sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((open) => !open)}
+          />
           <div className="min-h-0 flex-1 overflow-auto p-6">
             {convexClient ? null : (
               <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

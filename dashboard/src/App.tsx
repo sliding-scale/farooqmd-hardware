@@ -3,6 +3,10 @@ import { AppShell } from "./components/layout/AppShell";
 import { pages } from "./nav";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PartiesPage } from "./pages/PartiesPage";
+import { ProductsPage } from "./pages/ProductsPage";
+import { AdjustmentsPage } from "./pages/products/AdjustmentsPage";
+import { BrandsPage } from "./pages/products/BrandsPage";
+import { CategoriesPage } from "./pages/products/CategoriesPage";
 import { SectionPage } from "./pages/SectionPage";
 
 export default function App() {
@@ -19,6 +23,14 @@ export default function App() {
                 <DashboardPage />
               ) : page.path === "/parties" ? (
                 <PartiesPage />
+              ) : page.path === "/products" ? (
+                <ProductsPage />
+              ) : page.path === "/products/adjustments" ? (
+                <AdjustmentsPage />
+              ) : page.path === "/products/categories" ? (
+                <CategoriesPage />
+              ) : page.path === "/products/brands" ? (
+                <BrandsPage />
               ) : (
                 <SectionPage title={page.title} description={page.description} />
               )

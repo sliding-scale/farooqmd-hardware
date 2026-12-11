@@ -11,3 +11,19 @@ body {
   font-family: "Segoe UI", system-ui, sans-serif;
   background: #1e4bb8;
 }
+
+@keyframes search-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.search-dropdown {
+  transform-origin: top right;
+  animation: search-drop 180ms ease-out;
+}

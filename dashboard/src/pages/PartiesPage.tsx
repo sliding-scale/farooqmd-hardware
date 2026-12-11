@@ -1,10 +1,16 @@
 import { useQuery, useMutation } from "convex/react";
 import { MoreHorizontal, Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "../../../backend/convex/_generated/api";
 import type { Id } from "../../../backend/convex/_generated/dataModel";
 import { PartyFormModal, type PartyDraft } from "./parties/PartyFormModal";
-import { partyTypeLabel, partyTypes, type PartyType } from "./parties/partyTypes";
+import {
+  partyTypeClass,
+  partyTypeLabel,
+  partyTypes,
+  type PartyType,
+} from "./parties/partyTypes";
 
 type TypeFilter = "all" | PartyType;
 type StatusFilter = "all" | "active" | "inactive";
@@ -25,16 +31,27 @@ function matchesQuery(party: PartyDraft, query: string) {
 
 export function PartiesPage() {
   const parties = useQuery(api.parties.list);
+  const location = useLocation();
   const removeParty = useMutation(api.parties.remove);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [form, setForm] = useState<PartyDraft | "new" | null>(null);
   const [details, setDetails] = useState<PartyDraft | null>(null);
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PartyDraft | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+
+  const incomingId = (location.state as { partyId?: Id<"parties"> } | null)?.partyId;
+  const incoming = incomingId
+    ? parties?.find((item) => item._id === incomingId)
+    : undefined;
+  if (incoming && location.key !== openedKey) {
+    setOpenedKey(location.key);
+    setDetails(incoming);
+  }
 
   useEffect(() => {
     if (!menu) return;
@@ -178,8 +195,12 @@ export function PartiesPage() {
                     <p className="font-medium text-slate-800">{party.name}</p>
                     <p className="text-xs text-slate-400">{party.code}</p>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    {partyTypeLabel[party.type]}
+                  <td className="px-4 py-3">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${partyTypeClass[party.type]}`}
+                    >
+                      {partyTypeLabel[party.type]}
+                    </span>
                   </td>
                   <td className="px-4 py-3 text-slate-600">{party.phone || "—"}</td>
                   <td className="max-w-64 px-4 py-3 text-slate-600">
@@ -292,7 +313,13 @@ export function PartiesPage() {
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-slate-500">Type</dt>
-                <dd className="text-slate-800">{partyTypeLabel[details.type]}</dd>
+                <dd>
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${partyTypeClass[details.type]}`}
+                  >
+                    {partyTypeLabel[details.type]}
+                  </span>
+                </dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-slate-500">Phone</dt>

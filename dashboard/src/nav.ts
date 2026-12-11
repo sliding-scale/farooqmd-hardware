@@ -57,7 +57,7 @@ export const pages: Page[] = [
   {
     path: "/products/adjustments",
     title: "Stock Adjustments",
-    description: "Increase or decrease stock when a count does not match.",
+    description: "Add stock for a return, or remove it for damage, expiry, or a count.",
   },
   {
     path: "/products/categories",
@@ -68,11 +68,6 @@ export const pages: Page[] = [
     path: "/products/brands",
     title: "Brands",
     description: "Brands you buy and sell.",
-  },
-  {
-    path: "/products/units",
-    title: "Units",
-    description: "How products are counted, such as piece, box, foot, or bag.",
   },
   {
     path: "/sales/invoices",
@@ -178,7 +173,6 @@ export const nav: NavItem[] = [
       { label: "Stock Adjustments", to: "/products/adjustments" },
       { label: "Categories", to: "/products/categories" },
       { label: "Brands", to: "/products/brands" },
-      { label: "Units", to: "/products/units" },
     ],
   },
   {

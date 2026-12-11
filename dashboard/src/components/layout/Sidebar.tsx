@@ -71,34 +71,79 @@ function NavGroup({
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ collapsed }: { collapsed: boolean }) {
+  const { pathname } = useLocation();
+  const [flyout, setFlyout] = useState<{
+    label: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [flyoutPath, setFlyoutPath] = useState(pathname);
+  if (flyoutPath !== pathname) {
+    setFlyoutPath(pathname);
+    setFlyout(null);
+  }
+  const openGroup = nav.find(
+    (item) => item.kind === "group" && item.label === flyout?.label,
+  );
+
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col bg-[#1e4bb8] text-white">
-      <div className="flex items-center gap-2.5 px-4 py-5">
-        <span className="flex size-8 items-center justify-center rounded-lg bg-[#f5a524] text-white">
+    <aside
+      className={`flex h-full shrink-0 flex-col bg-[#1e4bb8] text-white transition-[width] duration-200 ease-out ${
+        collapsed ? "w-16" : "w-56"
+      }`}
+    >
+      <div className={`flex items-center py-5 ${collapsed ? "justify-center px-2" : "gap-2.5 px-4"}`}>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#f5a524] text-white">
           <Store className="size-4" />
         </span>
-        <p className="text-sm font-semibold tracking-tight">Hardware Shop</p>
+        {collapsed ? null : (
+          <p className="text-sm font-semibold tracking-tight">Hardware Shop</p>
+        )}
       </div>
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-6">
+      <nav className={`flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>
         {nav.map((item) =>
           item.kind === "link" ? (
             <NavLink
               key={item.to}
               to={item.to}
               end
-              className={({ isActive }) => itemClass(isActive)}
+              title={collapsed ? item.label : undefined}
+              className={({ isActive }) =>
+                collapsed ? railClass(isActive) : itemClass(isActive)
+              }
             >
               {({ isActive }) => (
                 <>
-                  {isActive ? (
+                  {isActive && !collapsed ? (
                     <span className="absolute top-1/2 left-0 h-4 w-1 -translate-y-1/2 rounded-full bg-[#f5a524]" />
                   ) : null}
                   <item.icon className="size-4 shrink-0" />
-                  {item.label}
+                  {collapsed ? <span className="sr-only">{item.label}</span> : item.label}
                 </>
               )}
             </NavLink>
+          ) : collapsed ? (
+            <button
+              key={item.label}
+              type="button"
+              title={item.label}
+              aria-label={item.label}
+              aria-expanded={flyout?.label === item.label}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                setFlyout((current) =>
+                  current?.label === item.label
+                    ? null
+                    : { label: item.label, top: rect.top, left: rect.right + 8 },
+                );
+              }}
+              className={railClass(
+                item.children.some((link) => isInSection(pathname, link.to)),
+              )}
+            >
+              <item.icon className="size-4 shrink-0" />
+            </button>
           ) : (
             <NavGroup
               key={item.label}
@@ -109,6 +154,44 @@ export function Sidebar() {
           ),
         )}
       </nav>
+      {collapsed && flyout && openGroup && openGroup.kind === "group" ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => setFlyout(null)}
+          />
+          <div
+            className="fixed z-50 w-48 rounded-xl bg-white p-2 text-slate-800 shadow-xl"
+            style={{ top: flyout.top, left: flyout.left }}
+          >
+            <p className="px-2 py-1 text-xs font-medium text-slate-400">{openGroup.label}</p>
+            {openGroup.children.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end
+                onClick={() => setFlyout(null)}
+                className={({ isActive }) =>
+                  `block rounded-lg px-2 py-1.5 text-sm ${
+                    isActive ? "bg-blue-50 font-medium text-blue-700" : "hover:bg-slate-50"
+                  }`
+                }
+              >
+                {link.label}
+              </NavLink>
+            ))}
+          </div>
+        </>
+      ) : null}
     </aside>
   );
+}
+
+function railClass(isActive: boolean) {
+  return [
+    "flex w-full items-center justify-center rounded-xl px-2 py-2.5",
+    isActive ? "bg-[#3b6ee8] text-white" : "text-blue-100/90 hover:bg-white/10 hover:text-white",
+  ].join(" ");
 }
