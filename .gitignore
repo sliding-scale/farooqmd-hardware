@@ -1,3 +1,4 @@
+# staging connectivity check
 node_modules/
 dist/
 *.local
