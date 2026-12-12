@@ -1,0 +1,548 @@
+import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
+
+const lineArg = v.object({
+  productId: v.id("products"),
+  qty: v.number(),
+  rate: v.number(),
+  description: v.string(),
+  discount: v.number(),
+});
+
+const paymentMethod = v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"));
+const priceList = v.union(v.literal("retail"), v.literal("wholesale"));
+const discountMode = v.union(v.literal("pkr"), v.literal("percent"));
+
+function roundQty(value: number) {
+  return Math.round(value * 1000) / 1000;
+}
+
+function quantity(value: number) {
+  if (!Number.isFinite(value) || value <= 0) throw new Error("Quantity must be more than zero.");
+  return roundQty(value);
+}
+
+function money(value: number) {
+  if (!Number.isFinite(value) || value < 0) throw new Error("Amount must be zero or more.");
+  return Math.round(value * 100) / 100;
+}
+
+function readDate(value: number) {
+  if (!Number.isFinite(value)) throw new Error("Choose a date.");
+  return value;
+}
+
+function statusFor(total: number, paid: number) {
+  const due = Math.round((total - paid) * 100) / 100;
+  if (due <= 0) return "paid" as const;
+  if (paid > 0) return "partial" as const;
+  return "unpaid" as const;
+}
+
+function itemLabel(names: string[]) {
+  if (names.length === 0) return "—";
+  if (names.length === 1) return names[0] ?? "—";
+  return `${names[0]} +${names.length - 1}`;
+}
+
+async function nextNumber(ctx: MutationCtx, prefix: "INV" | "PMT") {
+  const rows =
+    prefix === "INV"
+      ? await ctx.db.query("invoices").collect()
+      : await ctx.db.query("payments").collect();
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`);
+  let max = 0;
+  for (const row of rows) {
+    const number = row.number;
+    if (!number) continue;
+    const match = pattern.exec(number);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `${prefix}-${String(max + 1).padStart(4, "0")}`;
+}
+
+async function customerOrThrow(ctx: MutationCtx, id: Id<"parties">) {
+  const party = await ctx.db.get(id);
+  if (!party || party.type === "vendor") throw new Error("Choose a customer.");
+  return party;
+}
+
+async function deleteMovements(ctx: MutationCtx, productId: Id<"products">, sourceId: string) {
+  const movements = await ctx.db
+    .query("stockMovements")
+    .withIndex("by_product", (q) => q.eq("productId", productId))
+    .collect();
+  for (const movement of movements) {
+    if (movement.sourceId === sourceId) await ctx.db.delete(movement._id);
+  }
+}
+
+async function restoreInvoiceStock(ctx: MutationCtx, invoiceId: Id<"invoices">) {
+  const lines = await ctx.db
+    .query("invoiceLines")
+    .withIndex("by_invoice", (q) => q.eq("invoiceId", invoiceId))
+    .collect();
+  for (const line of lines) {
+    const product = await ctx.db.get(line.productId);
+    if (product) {
+      await ctx.db.patch(product._id, { qtyOnHand: roundQty(product.qtyOnHand + line.qty) });
+    }
+    await deleteMovements(ctx, line.productId, invoiceId);
+    await ctx.db.delete(line._id);
+  }
+}
+
+function billTotal(
+  subtotal: number,
+  otherCharges: number,
+  discount: number,
+  mode: "pkr" | "percent",
+) {
+  const charges = money(otherCharges);
+  let off = 0;
+  if (mode === "percent") {
+    if (!Number.isFinite(discount) || discount < 0 || discount > 100) {
+      throw new Error("Percent discount must be between 0 and 100.");
+    }
+    off = Math.round(subtotal * (discount / 100) * 100) / 100;
+  } else {
+    off = money(discount);
+  }
+  const total = Math.round((subtotal + charges - off) * 100) / 100;
+  if (total < -0.001) throw new Error("Discount is larger than the bill.");
+  return Math.max(0, total);
+}
+
+async function walkInCustomer(ctx: MutationCtx) {
+  const parties = await ctx.db.query("parties").collect();
+  const existing = parties.find((party) => party.isWalkIn);
+  if (existing) return existing;
+  let max = 0;
+  for (const party of parties) {
+    const match = /^P-(\d+)$/.exec(party.code);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  const id = await ctx.db.insert("parties", {
+    code: `P-${String(max + 1).padStart(4, "0")}`,
+    name: "Walk-in customer",
+    type: "customer",
+    openingBalance: 0,
+    isWalkIn: true,
+    isActive: true,
+  });
+  const created = await ctx.db.get(id);
+  if (!created) throw new Error("Could not add the walk-in customer.");
+  return created;
+}
+
+async function invoiceNumber(ctx: MutationCtx, number: string, exceptId?: Id<"invoices">) {
+  const trimmed = number.trim();
+  if (!trimmed) throw new Error("Enter an invoice number.");
+  const invoices = await ctx.db.query("invoices").collect();
+  const taken = invoices.some(
+    (invoice) => invoice._id !== exceptId && invoice.number.toLowerCase() === trimmed.toLowerCase(),
+  );
+  if (taken) throw new Error("Another invoice already uses this number.");
+  return trimmed;
+}
+
+async function sellLines(
+  ctx: MutationCtx,
+  invoiceId: Id<"invoices">,
+  date: number,
+  lines: {
+    productId: Id<"products">;
+    qty: number;
+    rate: number;
+    description: string;
+    discount: number;
+  }[],
+) {
+  if (lines.length === 0) throw new Error("Add at least one product.");
+  if (lines.length > 100) throw new Error("An invoice can have up to 100 products.");
+  const seen = new Set<string>();
+  let total = 0;
+  for (const line of lines) {
+    if (seen.has(line.productId)) throw new Error("Each product can only be added once.");
+    seen.add(line.productId);
+    const product = await ctx.db.get(line.productId);
+    if (!product) throw new Error("A product is no longer on the list.");
+    const qty = quantity(line.qty);
+    if (product.qtyOnHand + 0.0005 < qty) {
+      throw new Error(`${product.name} only has ${product.qtyOnHand} in stock.`);
+    }
+    const rate = money(line.rate);
+    const gross = Math.round(qty * rate * 100) / 100;
+    const discount = money(line.discount);
+    if (discount - gross > 0.001) throw new Error(`${product.name} discount is larger than the line.`);
+    const lineTotal = Math.round((gross - discount) * 100) / 100;
+    const description = line.description.trim();
+    await ctx.db.patch(product._id, { qtyOnHand: roundQty(product.qtyOnHand - qty) });
+    await ctx.db.insert("invoiceLines", {
+      invoiceId,
+      productId: product._id,
+      qty,
+      rate,
+      unitCost: product.averageCost,
+      lineTotal,
+      discount,
+      description: description || undefined,
+    });
+    await ctx.db.insert("stockMovements", {
+      productId: product._id,
+      date,
+      qtyDelta: -qty,
+      unitCost: product.averageCost,
+      reason: "sale",
+      sourceId: invoiceId,
+    });
+    total = Math.round((total + lineTotal) * 100) / 100;
+  }
+  return total;
+}
+
+async function assertCanChange(ctx: MutationCtx, invoiceId: Id<"invoices">) {
+  const invoice = await ctx.db.get(invoiceId);
+  if (!invoice) throw new Error("That invoice is no longer on the list.");
+  const lines = await ctx.db
+    .query("invoiceLines")
+    .withIndex("by_invoice", (q) => q.eq("invoiceId", invoiceId))
+    .collect();
+  const productIds = new Set(lines.map((line) => line.productId));
+  const returns = await ctx.db
+    .query("salesReturns")
+    .withIndex("by_customer", (q) => q.eq("customerId", invoice.customerId))
+    .collect();
+  for (const row of returns) {
+    if (row.invoiceId === invoiceId) {
+      throw new Error("This invoice has a sales return, so it stays on the list.");
+    }
+    const returnLines = await ctx.db
+      .query("salesReturnLines")
+      .withIndex("by_return", (q) => q.eq("salesReturnId", row._id))
+      .collect();
+    if (returnLines.some((line) => productIds.has(line.productId))) {
+      throw new Error("A return includes a product from this invoice, so it stays on the list.");
+    }
+  }
+  return invoice;
+}
+
+export const ledger = query({
+  args: {},
+  handler: async (ctx) => {
+    const [invoices, payments, returns, parties, products, invoiceLines, returnLines] =
+      await Promise.all([
+        ctx.db.query("invoices").collect(),
+        ctx.db.query("payments").collect(),
+        ctx.db.query("salesReturns").collect(),
+        ctx.db.query("parties").collect(),
+        ctx.db.query("products").collect(),
+        ctx.db.query("invoiceLines").collect(),
+        ctx.db.query("salesReturnLines").collect(),
+      ]);
+    const partyName = new Map(parties.map((party) => [party._id, party.name]));
+    const productName = new Map(products.map((product) => [product._id, product]));
+    const invoiceNumber = new Map(invoices.map((invoice) => [invoice._id, invoice.number]));
+
+    const linesFor = <T extends { invoiceId?: Id<"invoices">; salesReturnId?: Id<"salesReturns"> }>(
+      rows: T[],
+      id: string,
+      key: "invoiceId" | "salesReturnId",
+    ) => rows.filter((row) => row[key] === id);
+
+    function detail(
+      rows: { productId: Id<"products">; qty: number; rate: number; lineTotal: number; reason?: string }[],
+    ) {
+      return rows.map((row) => {
+        const product = productName.get(row.productId);
+        return {
+          name: product?.name ?? "Removed product",
+          sku: product?.sku ?? "",
+          qty: row.qty,
+          rate: row.rate,
+          lineTotal: row.lineTotal,
+          reason: row.reason ?? "",
+        };
+      });
+    }
+
+    const rows = [
+      ...invoices.map((invoice) => {
+        const lines = detail(linesFor(invoiceLines, invoice._id, "invoiceId"));
+        return {
+          id: invoice._id as string,
+          kind: "invoice" as const,
+          number: invoice.number,
+          date: invoice.date,
+          source: invoice.source,
+          customerName: partyName.get(invoice.customerId) ?? "Unknown",
+          items: itemLabel(lines.map((line) => line.name)),
+          amount: invoice.total,
+          status: invoice.status === "paid" ? ("paid" as const) : ("unpaid" as const),
+          lines,
+          refundMethod: "",
+          notes: "",
+          invoiceNumber: "",
+          note: "",
+        };
+      }),
+      ...payments
+        .filter((payment) => payment.direction === "in")
+        .map((payment) => ({
+          id: payment._id as string,
+          kind: "payment" as const,
+          number: payment.number ?? "Payment",
+          date: payment.date,
+          customerName: partyName.get(payment.partyId) ?? "Unknown",
+          items: "—",
+          amount: payment.amount,
+          status: "paid" as const,
+          lines: [],
+          refundMethod: "",
+          notes: "",
+          invoiceNumber: payment.invoiceId ? (invoiceNumber.get(payment.invoiceId) ?? "") : "",
+          note: payment.note ?? "",
+        })),
+      ...returns.map((row) => {
+        const lines = detail(linesFor(returnLines, row._id, "salesReturnId"));
+        return {
+          id: row._id as string,
+          kind: "return" as const,
+          number: row.number,
+          date: row.date,
+          customerName: partyName.get(row.customerId) ?? "Unknown",
+          items: itemLabel(lines.map((line) => line.name)),
+          amount: row.total,
+          status: "none" as const,
+          lines,
+          refundMethod: row.refundMethod ?? "",
+          notes: row.notes ?? "",
+          invoiceNumber: row.invoiceId ? (invoiceNumber.get(row.invoiceId) ?? "") : "",
+          note: "",
+        };
+      }),
+    ].sort((a, b) => b.date - a.date || b.number.localeCompare(a.number));
+
+    const itemsSold = invoiceLines.reduce((sum, line) => sum + line.qty, 0);
+    return {
+      rows,
+      summary: {
+        invoiceCount: invoices.length,
+        sales: Math.round(invoices.reduce((sum, invoice) => sum + invoice.total, 0) * 100) / 100,
+        payments:
+          Math.round(
+            payments
+              .filter((payment) => payment.direction === "in")
+              .reduce((sum, payment) => sum + payment.amount, 0) * 100,
+          ) / 100,
+        returns: Math.round(returns.reduce((sum, row) => sum + row.total, 0) * 100) / 100,
+        itemsSold: roundQty(itemsSold),
+      },
+    };
+  },
+});
+
+export const get = query({
+  args: { id: v.id("invoices") },
+  handler: async (ctx, args) => {
+    const invoice = await ctx.db.get(args.id);
+    if (!invoice) return null;
+    const lines = await ctx.db
+      .query("invoiceLines")
+      .withIndex("by_invoice", (q) => q.eq("invoiceId", invoice._id))
+      .collect();
+    const detailed = await Promise.all(
+      lines.map(async (line) => {
+        const product = await ctx.db.get(line.productId);
+        return {
+          productId: line.productId,
+          qty: line.qty,
+          rate: line.rate,
+          lineTotal: line.lineTotal,
+          description: line.description ?? "",
+          discount: line.discount ?? 0,
+          name: product?.name ?? "Removed product",
+          sku: product?.sku ?? "",
+        };
+      }),
+    );
+    const customer = await ctx.db.get(invoice.customerId);
+    return { ...invoice, customerIsWalkIn: customer?.isWalkIn ?? false, lines: detailed };
+  },
+});
+
+export const suggestNumber = query({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("invoices").collect();
+    let max = 0;
+    for (const row of rows) {
+      const match = /^INV-(\d+)$/.exec(row.number);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    return `INV-${String(max + 1).padStart(4, "0")}`;
+  },
+});
+
+const invoiceFields = {
+  walkIn: v.boolean(),
+  customerId: v.optional(v.id("parties")),
+  number: v.string(),
+  date: v.number(),
+  billingAddress: v.string(),
+  paymentMethod,
+  priceList,
+  otherCharges: v.number(),
+  discount: v.number(),
+  discountMode,
+  lines: v.array(lineArg),
+};
+
+async function customerForInvoice(ctx: MutationCtx, walkIn: boolean, customerId?: Id<"parties">) {
+  if (walkIn) return await walkInCustomer(ctx);
+  if (!customerId) throw new Error("Choose a customer.");
+  return await customerOrThrow(ctx, customerId);
+}
+
+export const create = mutation({
+  args: {
+    ...invoiceFields,
+    source: v.optional(v.union(v.literal("invoice"), v.literal("pos"))),
+    cashReceived: v.optional(v.number()),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const customer = await customerForInvoice(ctx, args.walkIn, args.customerId);
+    const date = readDate(args.date);
+    const number = await invoiceNumber(ctx, args.number);
+    const address = args.billingAddress.trim();
+    const source = args.source ?? "invoice";
+    const cashReceived = args.cashReceived === undefined ? undefined : money(args.cashReceived);
+    const invoiceId = await ctx.db.insert("invoices", {
+      number,
+      customerId: customer._id,
+      date,
+      source,
+      status: "unpaid",
+      total: 0,
+      amountPaid: 0,
+      billingAddress: address || undefined,
+      paymentMethod: args.paymentMethod,
+      priceList: args.priceList,
+      otherCharges: money(args.otherCharges),
+      discount: args.discountMode === "percent" ? args.discount : money(args.discount),
+      discountMode: args.discountMode,
+      cashReceived,
+      notes: args.notes?.trim() || undefined,
+    });
+    const subtotal = await sellLines(ctx, invoiceId, date, args.lines);
+    const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
+    if (source === "pos") {
+      await ctx.db.patch(invoiceId, { total, status: "paid", amountPaid: total });
+      if (total > 0) {
+        await ctx.db.insert("payments", {
+          number: await nextNumber(ctx, "PMT"),
+          partyId: customer._id,
+          direction: "in",
+          amount: total,
+          date,
+          invoiceId,
+          note: "POS sale",
+        });
+      }
+    } else {
+      await ctx.db.patch(invoiceId, { total });
+    }
+    return invoiceId;
+  },
+});
+
+export const update = mutation({
+  args: {
+    id: v.id("invoices"),
+    ...invoiceFields,
+  },
+  handler: async (ctx, args) => {
+    const invoice = await assertCanChange(ctx, args.id);
+    const customer = await customerForInvoice(ctx, args.walkIn, args.customerId);
+    const date = readDate(args.date);
+    const number = await invoiceNumber(ctx, args.number, invoice._id);
+    const address = args.billingAddress.trim();
+    await restoreInvoiceStock(ctx, invoice._id);
+    const subtotal = await sellLines(ctx, invoice._id, date, args.lines);
+    const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
+    if (invoice.amountPaid - total > 0.001) {
+      throw new Error("Payments on this invoice are more than the new total.");
+    }
+    await ctx.db.patch(invoice._id, {
+      number,
+      customerId: customer._id,
+      date,
+      total,
+      status: statusFor(total, invoice.amountPaid),
+      billingAddress: address || undefined,
+      paymentMethod: args.paymentMethod,
+      priceList: args.priceList,
+      otherCharges: money(args.otherCharges),
+      discount: args.discountMode === "percent" ? args.discount : money(args.discount),
+      discountMode: args.discountMode,
+    });
+  },
+});
+
+export const markPaid = mutation({
+  args: { id: v.id("invoices") },
+  handler: async (ctx, args) => {
+    const invoice = await ctx.db.get(args.id);
+    if (!invoice) throw new Error("That invoice is no longer on the list.");
+    const remaining = Math.round((invoice.total - invoice.amountPaid) * 100) / 100;
+    if (invoice.status === "paid" || remaining <= 0) {
+      throw new Error("This invoice is already paid.");
+    }
+    await ctx.db.insert("payments", {
+      number: await nextNumber(ctx, "PMT"),
+      partyId: invoice.customerId,
+      direction: "in",
+      amount: remaining,
+      date: Date.now(),
+      invoiceId: invoice._id,
+      note: "Marked as paid",
+    });
+    await ctx.db.patch(invoice._id, { status: "paid", amountPaid: invoice.total });
+  },
+});
+
+export const remove = mutation({
+  args: { id: v.id("invoices") },
+  handler: async (ctx, args) => {
+    const invoice = await assertCanChange(ctx, args.id);
+    await restoreInvoiceStock(ctx, invoice._id);
+    const payments = await ctx.db.query("payments").collect();
+    for (const payment of payments) {
+      if (payment.invoiceId === invoice._id) await ctx.db.delete(payment._id);
+    }
+    await ctx.db.delete(invoice._id);
+  },
+});
+
+export const removePayment = mutation({
+  args: { id: v.id("payments") },
+  handler: async (ctx, args) => {
+    const payment = await ctx.db.get(args.id);
+    if (!payment) return;
+    if (payment.invoiceId) {
+      const invoice = await ctx.db.get(payment.invoiceId);
+      if (invoice) {
+        const amountPaid = Math.max(0, Math.round((invoice.amountPaid - payment.amount) * 100) / 100);
+        await ctx.db.patch(invoice._id, {
+          amountPaid,
+          status: statusFor(invoice.total, amountPaid),
+        });
+      }
+    }
+    await ctx.db.delete(payment._id);
+  },
+});

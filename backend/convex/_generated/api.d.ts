@@ -11,9 +11,13 @@
 import type * as adjustments from "../adjustments.js";
 import type * as brands from "../brands.js";
 import type * as categories from "../categories.js";
+import type * as expenseCategories from "../expenseCategories.js";
+import type * as expenses from "../expenses.js";
 import type * as health from "../health.js";
+import type * as invoices from "../invoices.js";
 import type * as parties from "../parties.js";
 import type * as products from "../products.js";
+import type * as salesReturns from "../salesReturns.js";
 import type * as search from "../search.js";
 
 import type {
@@ -26,9 +30,13 @@ declare const fullApi: ApiFromModules<{
   adjustments: typeof adjustments;
   brands: typeof brands;
   categories: typeof categories;
+  expenseCategories: typeof expenseCategories;
+  expenses: typeof expenses;
   health: typeof health;
+  invoices: typeof invoices;
   parties: typeof parties;
   products: typeof products;
+  salesReturns: typeof salesReturns;
   search: typeof search;
 }>;
 
