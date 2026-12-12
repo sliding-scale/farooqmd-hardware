@@ -4,9 +4,16 @@ import { pages } from "./nav";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PartiesPage } from "./pages/PartiesPage";
 import { ProductsPage } from "./pages/ProductsPage";
+import { ExpenseCategoriesPage } from "./pages/expenses/ExpenseCategoriesPage";
+import { ExpensesPage } from "./pages/expenses/ExpensesPage";
 import { AdjustmentsPage } from "./pages/products/AdjustmentsPage";
 import { BrandsPage } from "./pages/products/BrandsPage";
 import { CategoriesPage } from "./pages/products/CategoriesPage";
+import { InvoiceFormPage } from "./pages/sales/InvoiceFormPage";
+import { InvoicesPage } from "./pages/sales/InvoicesPage";
+import { NewReturnPage } from "./pages/sales/NewReturnPage";
+import { PosPage } from "./pages/sales/PosPage";
+import { ReturnsPage } from "./pages/sales/ReturnsPage";
 import { SectionPage } from "./pages/SectionPage";
 
 export default function App() {
@@ -31,12 +38,25 @@ export default function App() {
                 <CategoriesPage />
               ) : page.path === "/products/brands" ? (
                 <BrandsPage />
+              ) : page.path === "/expenses" ? (
+                <ExpensesPage />
+              ) : page.path === "/expenses/categories" ? (
+                <ExpenseCategoriesPage />
+              ) : page.path === "/sales/invoices" ? (
+                <InvoicesPage />
+              ) : page.path === "/sales/invoices/new" ? (
+                <InvoiceFormPage />
+              ) : page.path === "/sales/pos" ? (
+                <PosPage />
+              ) : page.path === "/sales/returns" ? (
+                <ReturnsPage />
               ) : (
                 <SectionPage title={page.title} description={page.description} />
               )
             }
           />
         ))}
+        <Route path="sales/returns/new" element={<NewReturnPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>

@@ -1,12 +1,9 @@
 import {
-  BarChart3,
-  Landmark,
   LayoutDashboard,
   Package,
   Receipt,
   Settings,
   ShoppingCart,
-  Store,
   Truck,
   Users,
   type LucideIcon,
@@ -121,8 +118,13 @@ export const pages: Page[] = [
   },
   {
     path: "/expenses",
-    title: "Expenses",
-    description: "Costs that are not purchases of stock.",
+    title: "All Expenses",
+    description: "Money spent that is not a stock purchase.",
+  },
+  {
+    path: "/expenses/categories",
+    title: "Expense Categories",
+    description: "Groups for expenses, such as rent, wages, or electricity.",
   },
   {
     path: "/cash",
@@ -199,21 +201,16 @@ export const nav: NavItem[] = [
       { label: "Purchase Returns", to: "/purchases/returns" },
     ],
   },
-  { kind: "link", label: "Expenses", to: "/expenses", icon: Receipt },
-  { kind: "link", label: "Cash & Bank", to: "/cash", icon: Landmark },
   {
     kind: "group",
-    label: "Reports",
-    icon: BarChart3,
+    label: "Expenses",
+    icon: Receipt,
     children: [
-      { label: "Sales Reports", to: "/reports/sales" },
-      { label: "Purchase Reports", to: "/reports/purchases" },
-      { label: "Stock Reports", to: "/reports/stock" },
-      { label: "Financial Reports", to: "/reports/financial" },
+      { label: "All Expenses", to: "/expenses" },
+      { label: "Categories", to: "/expenses/categories" },
     ],
   },
   { kind: "link", label: "Administration", to: "/administration", icon: Settings },
-  { kind: "link", label: "Branches", to: "/branches", icon: Store },
 ];
 
 export function findPage(pathname: string) {
@@ -235,6 +232,14 @@ function matchingChild(pathname: string, children: NavLink[]) {
 
 export function breadcrumbsFor(pathname: string): Crumb[] {
   if (pathname === "/dashboard") return [{ label: "Dashboard" }];
+  if (pathname === "/sales/returns/new") {
+    return [
+      { label: "Dashboard", to: "/dashboard" },
+      { label: "Sales", to: "/sales/invoices" },
+      { label: "Sales Returns", to: "/sales/returns" },
+      { label: "New return" },
+    ];
+  }
 
   const crumbs: Crumb[] = [{ label: "Dashboard", to: "/dashboard" }];
 

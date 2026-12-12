@@ -75,6 +75,14 @@ export default defineSchema({
     status: paymentStatus,
     total: v.number(),
     amountPaid: v.number(),
+    billingAddress: v.optional(v.string()),
+    paymentMethod: v.optional(v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"))),
+    priceList: v.optional(v.union(v.literal("retail"), v.literal("wholesale"))),
+    otherCharges: v.optional(v.number()),
+    discount: v.optional(v.number()),
+    discountMode: v.optional(v.union(v.literal("pkr"), v.literal("percent"))),
+    cashReceived: v.optional(v.number()),
+    notes: v.optional(v.string()),
   })
     .index("by_date", ["date"])
     .index("by_customer", ["customerId"]),
@@ -86,6 +94,8 @@ export default defineSchema({
     rate: v.number(),
     unitCost: v.number(),
     lineTotal: v.number(),
+    description: v.optional(v.string()),
+    discount: v.optional(v.number()),
   }).index("by_invoice", ["invoiceId"]),
 
   purchases: defineTable({
@@ -109,13 +119,14 @@ export default defineSchema({
 
   payments: defineTable({
     partyId: v.id("parties"),
-    accountId: v.id("accounts"),
+    accountId: v.optional(v.id("accounts")),
     direction: v.union(v.literal("in"), v.literal("out")),
     amount: v.number(),
     date: v.number(),
     invoiceId: v.optional(v.id("invoices")),
     purchaseId: v.optional(v.id("purchases")),
     note: v.optional(v.string()),
+    number: v.optional(v.string()),
   })
     .index("by_party", ["partyId"])
     .index("by_date", ["date"]),
@@ -126,6 +137,10 @@ export default defineSchema({
     invoiceId: v.optional(v.id("invoices")),
     date: v.number(),
     total: v.number(),
+    refundMethod: v.optional(
+      v.union(v.literal("cash"), v.literal("transfer"), v.literal("credit")),
+    ),
+    notes: v.optional(v.string()),
   }).index("by_customer", ["customerId"]),
 
   salesReturnLines: defineTable({
@@ -135,6 +150,7 @@ export default defineSchema({
     rate: v.number(),
     unitCost: v.number(),
     lineTotal: v.number(),
+    reason: v.optional(v.string()),
   }).index("by_return", ["salesReturnId"]),
 
   purchaseReturns: defineTable({
@@ -195,11 +211,19 @@ export default defineSchema({
     .index("by_adjustment", ["adjustmentId"])
     .index("by_product", ["productId"]),
 
+  expenseCategories: defineTable({
+    name: v.string(),
+  }),
+
   expenses: defineTable({
     date: v.number(),
-    category: v.string(),
+    categoryId: v.id("expenseCategories"),
     amount: v.number(),
-    accountId: v.id("accounts"),
-    note: v.optional(v.string()),
-  }).index("by_date", ["date"]),
+    paymentMethod: v.union(v.literal("cash"), v.literal("bank")),
+    payee: v.optional(v.string()),
+    reference: v.optional(v.string()),
+    description: v.optional(v.string()),
+  })
+    .index("by_date", ["date"])
+    .index("by_category", ["categoryId"]),
 });
