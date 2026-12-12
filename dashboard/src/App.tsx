@@ -9,8 +9,12 @@ import { ExpensesPage } from "./pages/expenses/ExpensesPage";
 import { AdjustmentsPage } from "./pages/products/AdjustmentsPage";
 import { BrandsPage } from "./pages/products/BrandsPage";
 import { CategoriesPage } from "./pages/products/CategoriesPage";
+import { MakePaymentPage } from "./pages/purchases/MakePaymentPage";
+import { NewPurchaseReturnPage } from "./pages/purchases/NewPurchaseReturnPage";
+import { PurchaseReturnsPage } from "./pages/purchases/PurchaseReturnsPage";
 import { PurchaseFormPage } from "./pages/purchases/PurchaseFormPage";
 import { PurchasesPage } from "./pages/purchases/PurchasesPage";
+import { TransactionsPage } from "./pages/purchases/TransactionsPage";
 import { InvoiceFormPage } from "./pages/sales/InvoiceFormPage";
 import { InvoicesPage } from "./pages/sales/InvoicesPage";
 import { NewReturnPage } from "./pages/sales/NewReturnPage";
@@ -48,6 +52,12 @@ export default function App() {
                 <PurchasesPage />
               ) : page.path === "/purchases/new" ? (
                 <PurchaseFormPage />
+              ) : page.path === "/purchases/payments" ? (
+                <MakePaymentPage />
+              ) : page.path === "/purchases/transactions" ? (
+                <TransactionsPage />
+              ) : page.path === "/purchases/returns" ? (
+                <PurchaseReturnsPage />
               ) : page.path === "/sales/invoices" ? (
                 <InvoicesPage />
               ) : page.path === "/sales/invoices/new" ? (
@@ -63,6 +73,7 @@ export default function App() {
           />
         ))}
         <Route path="sales/returns/new" element={<NewReturnPage />} />
+        <Route path="purchases/returns/new" element={<NewPurchaseReturnPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>

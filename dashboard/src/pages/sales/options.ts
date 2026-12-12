@@ -23,3 +23,18 @@ export type RefundMethod = (typeof refundMethods)[number]["value"];
 export function refundLabel(value: string) {
   return refundMethods.find((item) => item.value === value)?.label ?? "—";
 }
+
+export const purchaseRefundMethods = [
+  { value: "credit", label: "Credit to account" },
+  { value: "cash", label: "Cash" },
+  { value: "bank", label: "Bank" },
+  { value: "transfer", label: "Account transfer" },
+] as const;
+
+export type PurchaseRefundMethod = (typeof purchaseRefundMethods)[number]["value"];
+
+export const purchaseReturnReasons = ["Damaged", "Wrong item", "Defective", "Other"] as const;
+
+export function purchaseRefundLabel(value: string) {
+  return purchaseRefundMethods.find((item) => item.value === value)?.label ?? "—";
+}

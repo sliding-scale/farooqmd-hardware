@@ -133,6 +133,11 @@ export default defineSchema({
     purchaseId: v.optional(v.id("purchases")),
     note: v.optional(v.string()),
     number: v.optional(v.string()),
+    method: v.optional(v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"))),
+    reference: v.optional(v.string()),
+    bankName: v.optional(v.string()),
+    chequeDate: v.optional(v.number()),
+    clearanceStatus: v.optional(v.union(v.literal("cleared"), v.literal("not_cleared"))),
   })
     .index("by_party", ["partyId"])
     .index("by_date", ["date"]),
@@ -165,6 +170,10 @@ export default defineSchema({
     purchaseId: v.optional(v.id("purchases")),
     date: v.number(),
     total: v.number(),
+    refundMethod: v.optional(
+      v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"), v.literal("credit")),
+    ),
+    notes: v.optional(v.string()),
   }).index("by_vendor", ["vendorId"]),
 
   purchaseReturnLines: defineTable({
@@ -173,6 +182,8 @@ export default defineSchema({
     qty: v.number(),
     cost: v.number(),
     lineTotal: v.number(),
+    reason: v.optional(v.string()),
+    deduct: v.optional(v.boolean()),
   }).index("by_return", ["purchaseReturnId"]),
 
   stockMovements: defineTable({
