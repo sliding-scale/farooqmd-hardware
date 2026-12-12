@@ -234,6 +234,14 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
       { label: "New return" },
     ];
   }
+  if (pathname === "/purchases/returns/new") {
+    return [
+      { label: "Dashboard", to: "/dashboard" },
+      { label: "Purchases", to: "/purchases" },
+      { label: "Purchase Returns", to: "/purchases/returns" },
+      { label: "New return" },
+    ];
+  }
 
   const crumbs: Crumb[] = [{ label: "Dashboard", to: "/dashboard" }];
 
