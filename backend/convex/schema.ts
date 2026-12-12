@@ -83,6 +83,7 @@ export default defineSchema({
     discountMode: v.optional(v.union(v.literal("pkr"), v.literal("percent"))),
     cashReceived: v.optional(v.number()),
     notes: v.optional(v.string()),
+    invoiceMessage: v.optional(v.string()),
   })
     .index("by_date", ["date"])
     .index("by_customer", ["customerId"]),
@@ -103,8 +104,12 @@ export default defineSchema({
     vendorId: v.id("parties"),
     date: v.number(),
     status: paymentStatus,
+    orderStatus: v.union(v.literal("pending"), v.literal("received")),
     total: v.number(),
     amountPaid: v.number(),
+    billingAddress: v.optional(v.string()),
+    supplierMessage: v.optional(v.string()),
+    memo: v.optional(v.string()),
   })
     .index("by_date", ["date"])
     .index("by_vendor", ["vendorId"]),
@@ -115,6 +120,7 @@ export default defineSchema({
     qty: v.number(),
     cost: v.number(),
     lineTotal: v.number(),
+    description: v.optional(v.string()),
   }).index("by_purchase", ["purchaseId"]),
 
   payments: defineTable({

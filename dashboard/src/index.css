@@ -28,6 +28,15 @@ body {
   animation: search-drop 180ms ease-out;
 }
 
+.sidebar-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 @media print {
   body {
     background: white;

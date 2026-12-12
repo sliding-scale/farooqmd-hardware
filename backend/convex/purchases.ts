@@ -1,0 +1,346 @@
+import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
+
+const orderStatus = v.union(v.literal("pending"), v.literal("received"));
+
+const lineArg = v.object({
+  productId: v.id("products"),
+  description: v.string(),
+  qty: v.number(),
+  cost: v.number(),
+});
+
+const purchaseFields = {
+  vendorId: v.id("parties"),
+  number: v.string(),
+  date: v.number(),
+  billingAddress: v.string(),
+  orderStatus,
+  supplierMessage: v.string(),
+  memo: v.string(),
+  lines: v.array(lineArg),
+};
+
+function roundQty(value: number) {
+  return Math.round(value * 1000) / 1000;
+}
+
+function roundMoney(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function quantity(value: number) {
+  if (!Number.isFinite(value) || value <= 0) throw new Error("Quantity must be more than zero.");
+  return roundQty(value);
+}
+
+function money(value: number) {
+  if (!Number.isFinite(value) || value < 0) throw new Error("Cost must be zero or more.");
+  return roundMoney(value);
+}
+
+function readDate(value: number) {
+  if (!Number.isFinite(value)) throw new Error("Choose a date.");
+  return value;
+}
+
+function paymentStatus(total: number, paid: number) {
+  const due = roundMoney(total - paid);
+  if (due <= 0) return "paid" as const;
+  if (paid > 0) return "partial" as const;
+  return "unpaid" as const;
+}
+
+async function vendorOrThrow(ctx: MutationCtx | QueryCtx, id: Id<"parties">) {
+  const party = await ctx.db.get(id);
+  if (!party || party.type === "customer" || party.isWalkIn) throw new Error("Choose a vendor.");
+  return party;
+}
+
+async function billNumber(ctx: MutationCtx, number: string, except?: Id<"purchases">) {
+  const wanted = number.trim();
+  if (!wanted) throw new Error("Enter a bill number.");
+  const rows = await ctx.db.query("purchases").collect();
+  const taken = rows.some(
+    (row) => row._id !== except && row.number.toLowerCase() === wanted.toLowerCase(),
+  );
+  if (taken) throw new Error("That bill number is already used.");
+  return wanted;
+}
+
+async function deleteMovements(ctx: MutationCtx, productId: Id<"products">, sourceId: string) {
+  const movements = await ctx.db
+    .query("stockMovements")
+    .withIndex("by_product", (q) => q.eq("productId", productId))
+    .collect();
+  for (const movement of movements) {
+    if (movement.sourceId === sourceId && movement.reason === "purchase") await ctx.db.delete(movement._id);
+  }
+}
+
+type ReadyLine = {
+  productId: Id<"products">;
+  description: string;
+  qty: number;
+  cost: number;
+  lineTotal: number;
+};
+
+async function readLines(ctx: MutationCtx, lines: { productId: Id<"products">; description: string; qty: number; cost: number }[]) {
+  if (lines.length === 0) throw new Error("Add a product.");
+  const ready: ReadyLine[] = [];
+  for (const line of lines) {
+    const product = await ctx.db.get(line.productId);
+    if (!product) throw new Error("Choose a product that is still on the list.");
+    const qty = quantity(line.qty);
+    const cost = money(line.cost);
+    ready.push({
+      productId: product._id,
+      description: line.description.trim(),
+      qty,
+      cost,
+      lineTotal: roundMoney(qty * cost),
+    });
+  }
+  return ready;
+}
+
+async function applyReceipt(ctx: MutationCtx, purchaseId: Id<"purchases">, date: number, lines: ReadyLine[]) {
+  for (const line of lines) {
+    const product = await ctx.db.get(line.productId);
+    if (!product) throw new Error("Choose a product that is still on the list.");
+    const nextQty = roundQty(product.qtyOnHand + line.qty);
+    const averageCost =
+      nextQty <= 0.0005
+        ? line.cost
+        : Math.round(((product.qtyOnHand * product.averageCost + line.qty * line.cost) / nextQty) * 10000) / 10000;
+    await ctx.db.patch(product._id, { qtyOnHand: nextQty, averageCost });
+    await ctx.db.insert("stockMovements", {
+      productId: product._id,
+      date,
+      qtyDelta: line.qty,
+      unitCost: line.cost,
+      reason: "purchase",
+      sourceId: purchaseId,
+    });
+  }
+}
+
+async function reverseReceipt(ctx: MutationCtx, purchaseId: Id<"purchases">) {
+  const lines = await ctx.db
+    .query("purchaseLines")
+    .withIndex("by_purchase", (q) => q.eq("purchaseId", purchaseId))
+    .collect();
+  for (const line of lines) {
+    const product = await ctx.db.get(line.productId);
+    if (!product) throw new Error("A product on this order is no longer on the list.");
+    if (product.qtyOnHand + 0.0005 < line.qty) {
+      throw new Error(`${product.name} no longer has the received quantity in stock.`);
+    }
+    const nextQty = roundQty(product.qtyOnHand - line.qty);
+    const remaining = product.qtyOnHand * product.averageCost - line.qty * line.cost;
+    const averageCost =
+      nextQty <= 0.0005 ? 0 : Math.max(0, Math.round((remaining / nextQty) * 10000) / 10000);
+    await ctx.db.patch(product._id, { qtyOnHand: nextQty, averageCost });
+    await deleteMovements(ctx, product._id, purchaseId);
+  }
+}
+
+async function writeLines(
+  ctx: MutationCtx,
+  purchaseId: Id<"purchases">,
+  date: number,
+  lines: { productId: Id<"products">; description: string; qty: number; cost: number }[],
+  wasReceived: boolean,
+  willReceive: boolean,
+) {
+  if (wasReceived) await reverseReceipt(ctx, purchaseId);
+  const existing = await ctx.db
+    .query("purchaseLines")
+    .withIndex("by_purchase", (q) => q.eq("purchaseId", purchaseId))
+    .collect();
+  for (const line of existing) await ctx.db.delete(line._id);
+  const ready = await readLines(ctx, lines);
+  for (const line of ready) {
+    await ctx.db.insert("purchaseLines", {
+      purchaseId,
+      productId: line.productId,
+      qty: line.qty,
+      cost: line.cost,
+      lineTotal: line.lineTotal,
+      description: line.description || undefined,
+    });
+  }
+  if (willReceive) await applyReceipt(ctx, purchaseId, date, ready);
+  return roundMoney(ready.reduce((sum, line) => sum + line.lineTotal, 0));
+}
+
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    const purchases = await ctx.db.query("purchases").collect();
+    const rows = await Promise.all(
+      purchases.map(async (purchase) => {
+        const vendor = await ctx.db.get(purchase.vendorId);
+        return {
+          id: purchase._id,
+          number: purchase.number,
+          vendorName: vendor?.name ?? "Vendor",
+          date: purchase.date,
+          orderStatus: purchase.orderStatus,
+          paymentStatus: purchase.status === "paid" ? ("paid" as const) : ("unpaid" as const),
+          total: purchase.total,
+        };
+      }),
+    );
+    rows.sort((a, b) => b.date - a.date || b.number.localeCompare(a.number));
+    return rows;
+  },
+});
+
+export const get = query({
+  args: { id: v.id("purchases") },
+  handler: async (ctx, args) => {
+    const purchase = await ctx.db.get(args.id);
+    if (!purchase) return null;
+    const vendor = await ctx.db.get(purchase.vendorId);
+    const lines = await ctx.db
+      .query("purchaseLines")
+      .withIndex("by_purchase", (q) => q.eq("purchaseId", purchase._id))
+      .collect();
+    const detailed = await Promise.all(
+      lines.map(async (line) => {
+        const product = await ctx.db.get(line.productId);
+        return {
+          productId: line.productId,
+          name: product?.name ?? "Product",
+          sku: product?.sku ?? "",
+          description: line.description ?? "",
+          qty: line.qty,
+          cost: line.cost,
+          lineTotal: line.lineTotal,
+        };
+      }),
+    );
+    return {
+      ...purchase,
+      vendorName: vendor?.name ?? "Vendor",
+      lines: detailed,
+    };
+  },
+});
+
+export const suggestNumber = query({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("purchases").collect();
+    let max = 0;
+    for (const row of rows) {
+      const match = /^PO-(\d+)$/.exec(row.number);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    return `PO-${String(max + 1).padStart(4, "0")}`;
+  },
+});
+
+export const payables = query({
+  args: { vendorId: v.id("parties") },
+  handler: async (ctx, args) => {
+    const party = await ctx.db.get(args.vendorId);
+    if (!party || party.type === "customer" || party.isWalkIn) return null;
+    const purchases = await ctx.db
+      .query("purchases")
+      .withIndex("by_vendor", (q) => q.eq("vendorId", args.vendorId))
+      .collect();
+    const returns = await ctx.db
+      .query("purchaseReturns")
+      .withIndex("by_vendor", (q) => q.eq("vendorId", args.vendorId))
+      .collect();
+    const owed = purchases.reduce((sum, purchase) => sum + (purchase.total - purchase.amountPaid), 0);
+    const returned = returns.reduce((sum, row) => sum + row.total, 0);
+    return {
+      name: party.name,
+      balance: roundMoney(party.openingBalance + owed - returned),
+    };
+  },
+});
+
+export const create = mutation({
+  args: purchaseFields,
+  handler: async (ctx, args) => {
+    const vendor = await vendorOrThrow(ctx, args.vendorId);
+    const number = await billNumber(ctx, args.number);
+    const date = readDate(args.date);
+    const purchaseId = await ctx.db.insert("purchases", {
+      number,
+      vendorId: vendor._id,
+      date,
+      status: "unpaid",
+      orderStatus: args.orderStatus,
+      total: 0,
+      amountPaid: 0,
+      billingAddress: args.billingAddress.trim() || undefined,
+      supplierMessage: args.supplierMessage.trim() || undefined,
+      memo: args.memo.trim() || undefined,
+    });
+    const total = await writeLines(ctx, purchaseId, date, args.lines, false, args.orderStatus === "received");
+    await ctx.db.patch(purchaseId, { total, status: paymentStatus(total, 0) });
+    return purchaseId;
+  },
+});
+
+export const update = mutation({
+  args: { id: v.id("purchases"), ...purchaseFields },
+  handler: async (ctx, args) => {
+    const purchase = await ctx.db.get(args.id);
+    if (!purchase) throw new Error("That purchase order is no longer on the list.");
+    const vendor = await vendorOrThrow(ctx, args.vendorId);
+    const number = await billNumber(ctx, args.number, purchase._id);
+    const date = readDate(args.date);
+    const wasReceived = purchase.orderStatus === "received";
+    const total = await writeLines(
+      ctx,
+      purchase._id,
+      date,
+      args.lines,
+      wasReceived,
+      args.orderStatus === "received",
+    );
+    await ctx.db.patch(purchase._id, {
+      number,
+      vendorId: vendor._id,
+      date,
+      orderStatus: args.orderStatus,
+      total,
+      status: paymentStatus(total, purchase.amountPaid),
+      billingAddress: args.billingAddress.trim() || undefined,
+      supplierMessage: args.supplierMessage.trim() || undefined,
+      memo: args.memo.trim() || undefined,
+    });
+  },
+});
+
+export const remove = mutation({
+  args: { id: v.id("purchases") },
+  handler: async (ctx, args) => {
+    const purchase = await ctx.db.get(args.id);
+    if (!purchase) return;
+    const returns = await ctx.db.query("purchaseReturns").collect();
+    if (returns.some((row) => row.purchaseId === purchase._id)) {
+      throw new Error("Delete the purchase return for this bill first.");
+    }
+    if (purchase.orderStatus === "received") await reverseReceipt(ctx, purchase._id);
+    const lines = await ctx.db
+      .query("purchaseLines")
+      .withIndex("by_purchase", (q) => q.eq("purchaseId", purchase._id))
+      .collect();
+    for (const line of lines) await ctx.db.delete(line._id);
+    const payments = await ctx.db.query("payments").collect();
+    for (const payment of payments) {
+      if (payment.purchaseId === purchase._id) await ctx.db.delete(payment._id);
+    }
+    await ctx.db.delete(purchase._id);
+  },
+});
