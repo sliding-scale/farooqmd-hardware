@@ -101,7 +101,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           <p className="text-sm font-semibold tracking-tight">Hardware Shop</p>
         )}
       </div>
-      <nav className={`flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>
+      <nav className={`sidebar-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>
         {nav.map((item) =>
           item.kind === "link" ? (
             <NavLink

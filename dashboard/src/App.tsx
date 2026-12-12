@@ -9,6 +9,8 @@ import { ExpensesPage } from "./pages/expenses/ExpensesPage";
 import { AdjustmentsPage } from "./pages/products/AdjustmentsPage";
 import { BrandsPage } from "./pages/products/BrandsPage";
 import { CategoriesPage } from "./pages/products/CategoriesPage";
+import { PurchaseFormPage } from "./pages/purchases/PurchaseFormPage";
+import { PurchasesPage } from "./pages/purchases/PurchasesPage";
 import { InvoiceFormPage } from "./pages/sales/InvoiceFormPage";
 import { InvoicesPage } from "./pages/sales/InvoicesPage";
 import { NewReturnPage } from "./pages/sales/NewReturnPage";
@@ -42,6 +44,10 @@ export default function App() {
                 <ExpensesPage />
               ) : page.path === "/expenses/categories" ? (
                 <ExpenseCategoriesPage />
+              ) : page.path === "/purchases" ? (
+                <PurchasesPage />
+              ) : page.path === "/purchases/new" ? (
+                <PurchaseFormPage />
               ) : page.path === "/sales/invoices" ? (
                 <InvoicesPage />
               ) : page.path === "/sales/invoices/new" ? (

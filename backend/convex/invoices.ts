@@ -374,6 +374,30 @@ export const get = query({
   },
 });
 
+export const balance = query({
+  args: {
+    customerId: v.id("parties"),
+    exceptInvoiceId: v.optional(v.id("invoices")),
+  },
+  handler: async (ctx, args) => {
+    const party = await ctx.db.get(args.customerId);
+    if (!party || party.type === "vendor" || party.isWalkIn) return 0;
+    const invoices = await ctx.db
+      .query("invoices")
+      .withIndex("by_customer", (q) => q.eq("customerId", args.customerId))
+      .collect();
+    const returns = await ctx.db
+      .query("salesReturns")
+      .withIndex("by_customer", (q) => q.eq("customerId", args.customerId))
+      .collect();
+    const owed = invoices
+      .filter((invoice) => invoice._id !== args.exceptInvoiceId)
+      .reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
+    const returned = returns.reduce((sum, row) => sum + row.total, 0);
+    return Math.round((party.openingBalance + owed - returned) * 100) / 100;
+  },
+});
+
 export const suggestNumber = query({
   args: {},
   handler: async (ctx) => {
@@ -413,6 +437,8 @@ export const create = mutation({
     source: v.optional(v.union(v.literal("invoice"), v.literal("pos"))),
     cashReceived: v.optional(v.number()),
     notes: v.optional(v.string()),
+    invoiceMessage: v.optional(v.string()),
+    amountPaid: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const customer = await customerForInvoice(ctx, args.walkIn, args.customerId);
@@ -437,6 +463,7 @@ export const create = mutation({
       discountMode: args.discountMode,
       cashReceived,
       notes: args.notes?.trim() || undefined,
+      invoiceMessage: args.invoiceMessage?.trim() || undefined,
     });
     const subtotal = await sellLines(ctx, invoiceId, date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
@@ -454,7 +481,20 @@ export const create = mutation({
         });
       }
     } else {
-      await ctx.db.patch(invoiceId, { total });
+      const paid = args.amountPaid === undefined ? 0 : money(args.amountPaid);
+      if (paid - total > 0.001) throw new Error("Paid amount is more than this bill.");
+      await ctx.db.patch(invoiceId, { total, amountPaid: paid, status: statusFor(total, paid) });
+      if (paid > 0) {
+        await ctx.db.insert("payments", {
+          number: await nextNumber(ctx, "PMT"),
+          partyId: customer._id,
+          direction: "in",
+          amount: paid,
+          date,
+          invoiceId,
+          note: "Invoice payment",
+        });
+      }
     }
     return invoiceId;
   },
@@ -464,6 +504,8 @@ export const update = mutation({
   args: {
     id: v.id("invoices"),
     ...invoiceFields,
+    notes: v.optional(v.string()),
+    invoiceMessage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const invoice = await assertCanChange(ctx, args.id);
@@ -489,6 +531,8 @@ export const update = mutation({
       otherCharges: money(args.otherCharges),
       discount: args.discountMode === "percent" ? args.discount : money(args.discount),
       discountMode: args.discountMode,
+      notes: args.notes?.trim() || undefined,
+      invoiceMessage: args.invoiceMessage?.trim() || undefined,
     });
   },
 });

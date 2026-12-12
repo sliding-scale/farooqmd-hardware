@@ -82,11 +82,6 @@ export const pages: Page[] = [
     description: "Counter sale: pick products, take payment, and save the invoice.",
   },
   {
-    path: "/sales/payments",
-    title: "Receive Payment",
-    description: "Record money a customer paid.",
-  },
-  {
     path: "/sales/returns",
     title: "Sales Returns",
     description: "Products a customer brought back.",
@@ -185,7 +180,6 @@ export const nav: NavItem[] = [
       { label: "All Invoices", to: "/sales/invoices" },
       { label: "Create Invoice", to: "/sales/invoices/new" },
       { label: "POS", to: "/sales/pos" },
-      { label: "Receive Payment", to: "/sales/payments" },
       { label: "Sales Returns", to: "/sales/returns" },
     ],
   },

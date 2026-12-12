@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "convex/react";
-import { Plus, Printer, Trash2 } from "lucide-react";
+import { Plus, Printer, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
+import { PartyFormModal } from "../parties/PartyFormModal";
 import { dateInputToMillis, errorMessage, formatDate, formatQty, lineAmount, millisToInput, todayInput } from "./format";
 import { paymentLabel, paymentMethods, type PaymentMethod } from "./options";
 
@@ -32,6 +33,9 @@ type FormState = {
   otherCharges: string;
   discount: string;
   discountMode: DiscountMode;
+  invoiceMessage: string;
+  statement: string;
+  paid: string;
   lines: LineDraft[];
   next: number;
 };
@@ -43,7 +47,7 @@ function blankLine(key: string): LineDraft {
 function emptyForm(): FormState {
   return {
     key: "new",
-    walkIn: false,
+    walkIn: true,
     customerId: "",
     number: "",
     numberSeeded: false,
@@ -54,6 +58,9 @@ function emptyForm(): FormState {
     otherCharges: "",
     discount: "",
     discountMode: "pkr",
+    invoiceMessage: "Thank you for your business!",
+    statement: "",
+    paid: "",
     lines: [blankLine("line-1")],
     next: 2,
   };
@@ -80,6 +87,7 @@ export function InvoiceFormPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState<FormState | null>(null);
+  const [addingParty, setAddingParty] = useState(false);
 
   if (invoice && form.key !== invoice._id) {
     setForm({
@@ -95,6 +103,9 @@ export function InvoiceFormPage() {
       otherCharges: invoice.otherCharges ? String(invoice.otherCharges) : "",
       discount: invoice.discount ? String(invoice.discount) : "",
       discountMode: invoice.discountMode ?? "pkr",
+      invoiceMessage: invoice.invoiceMessage ?? "",
+      statement: invoice.notes ?? "",
+      paid: invoice.amountPaid ? String(invoice.amountPaid) : "",
       lines: invoice.lines.length
         ? invoice.lines.map((line, index) => ({
             key: `${invoice._id}-${index}`,
@@ -113,6 +124,11 @@ export function InvoiceFormPage() {
   }
 
   const loading = parties === undefined || products === undefined || (invoiceId !== undefined && invoice === undefined);
+  const dueCustomerId = !form.walkIn && form.customerId ? (form.customerId as Id<"parties">) : undefined;
+  const previousDue = useQuery(
+    api.invoices.balance,
+    dueCustomerId ? { customerId: dueCustomerId, exceptInvoiceId: invoiceId } : "skip",
+  );
   const customers = [...(parties ?? [])]
     .filter((party) => !party.isWalkIn && (party.type !== "vendor" || party._id === form.customerId))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -133,6 +149,10 @@ export function InvoiceFormPage() {
         ? discountValue
         : 0;
   const bill = Math.max(0, Math.round((subtotal + (Number.isFinite(charges) ? charges : 0) - discountAmount) * 100) / 100);
+  const paidNow = moneyInput(active.paid);
+  const dueBefore = active.walkIn ? 0 : (previousDue ?? 0);
+  const remaining = Math.round((dueBefore + bill - (Number.isFinite(paidNow) ? paidNow : 0)) * 100) / 100;
+  const itemCount = active.lines.filter((line) => line.productId).length;
   const customerName = active.walkIn
     ? "Walk-in customer"
     : (customers.find((party) => party._id === active.customerId)?.name ?? "Customer");
@@ -150,7 +170,7 @@ export function InvoiceFormPage() {
     }));
   }
 
-  async function generate() {
+  async function generate(printAfter: boolean) {
     if (!form.walkIn && !form.customerId) {
       setError("Choose a customer.");
       return;
@@ -195,6 +215,15 @@ export function InvoiceFormPage() {
       setError("Percent discount must be between 0 and 100.");
       return;
     }
+    const paid = moneyInput(form.paid);
+    if (!Number.isFinite(paid) || paid < 0) {
+      setError("Paid amount must be zero or more.");
+      return;
+    }
+    if (paid - bill > 0.001) {
+      setError("Paid amount is more than this bill.");
+      return;
+    }
     setSaving(true);
     setError("");
     const payload = {
@@ -208,6 +237,8 @@ export function InvoiceFormPage() {
       otherCharges: other,
       discount,
       discountMode: form.discountMode,
+      notes: form.statement,
+      invoiceMessage: form.invoiceMessage,
       lines: lines.map((line) => ({
         productId: line.productId as Id<"products">,
         qty: Number(line.qty),
@@ -218,8 +249,13 @@ export function InvoiceFormPage() {
     };
     try {
       if (invoiceId) await updateInvoice({ id: invoiceId, ...payload });
-      else await createInvoice(payload);
-      setSheet(form);
+      else await createInvoice({ ...payload, amountPaid: paid });
+      if (printAfter) {
+        setSheet(form);
+        window.setTimeout(() => window.print(), 80);
+      } else {
+        navigate("/sales/invoices");
+      }
       setSaving(false);
     } catch (caught) {
       setError(errorMessage(caught, "Could not save the invoice."));
@@ -298,6 +334,8 @@ export function InvoiceFormPage() {
               })}
             </tbody>
           </table>
+          {sheet.invoiceMessage ? <p className="mt-4 text-sm">{sheet.invoiceMessage}</p> : null}
+          {sheet.statement ? <p className="mt-1 text-sm text-slate-500">{sheet.statement}</p> : null}
           <dl className="mt-4 ml-auto w-full max-w-xs space-y-1 text-sm">
             <div className="flex justify-between"><dt>Total quantity</dt><dd>{formatQty(totalQty)}</dd></div>
             <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatMoney(subtotal)}</dd></div>
@@ -320,344 +358,396 @@ export function InvoiceFormPage() {
 
   return (
     <div>
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          {invoiceId ? "Edit invoice" : "Create Invoice"}
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">Saving takes these items out of stock.</p>
-      </div>
-
       {loading ? (
-        <p className="mt-8 text-sm text-slate-500">Loading invoice...</p>
+        <p className="text-sm text-slate-500">Loading invoice...</p>
       ) : invoiceId && invoice === null ? (
-        <p className="mt-8 text-sm text-slate-500">That invoice is no longer on the list.</p>
+        <p className="text-sm text-slate-500">That invoice is no longer on the list.</p>
       ) : (
-        <>
-          <div className="mt-5 inline-flex rounded-lg bg-slate-100 p-1">
-            {(["retail", "wholesale"] as const).map((list) => (
-              <button
-                key={list}
-                type="button"
-                onClick={() =>
-                  setForm((current) => ({
-                    ...current,
-                    priceList: list,
-                    lines: current.lines.map((line) =>
-                      line.productId ? { ...line, rate: rateFor(line.productId, list) } : line,
-                    ),
-                  }))
-                }
-                className={`rounded-md px-3 py-1.5 text-sm capitalize ${
-                  form.priceList === list ? "bg-white font-medium text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-              >
-                {list}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <div className="text-sm sm:col-span-2">
-              <span className="mb-1.5 block font-medium text-slate-700">Customer</span>
-              <div className="inline-flex rounded-lg bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => setForm((current) => ({ ...current, walkIn: false }))}
-                  className={`rounded-md px-3 py-1.5 text-sm ${
-                    form.walkIn ? "text-slate-500" : "bg-white font-medium text-slate-900 shadow-sm"
-                  }`}
-                >
-                  Customers
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm((current) => ({ ...current, walkIn: true, customerId: "" }))}
-                  className={`rounded-md px-3 py-1.5 text-sm ${
-                    form.walkIn ? "bg-white font-medium text-slate-900 shadow-sm" : "text-slate-500"
-                  }`}
-                >
-                  Walk-in customer
-                </button>
-              </div>
-              {form.walkIn ? (
-                <p className="mt-2 text-xs text-slate-500">
-                  A walk-in sale keeps the invoice number. You can change the generated number before saving.
-                </p>
-              ) : (
-                <select
-                  aria-label="Customer"
-                  value={form.customerId}
-                  onChange={(event) => {
-                    const party = customers.find((item) => item._id === event.target.value);
-                    setForm((current) => ({
-                      ...current,
-                      customerId: event.target.value,
-                      billingAddress: party?.address ?? "",
-                    }));
-                  }}
-                  className="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-                >
-                  <option value="">Select customer</option>
-                  {customers.map((party) => (
-                    <option key={party._id} value={party._id}>
-                      {party.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            <label className="block text-sm sm:col-span-2">
-              <span className="mb-1.5 block font-medium text-slate-700">Billing address</span>
-              <textarea
-                aria-label="Billing address"
-                value={form.billingAddress}
-                onChange={(event) => setForm((current) => ({ ...current, billingAddress: event.target.value }))}
-                rows={2}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-400"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1.5 block font-medium text-slate-700">Invoice date</span>
-              <input
-                aria-label="Invoice date"
-                type="date"
-                value={form.date}
-                onChange={(event) => setForm((current) => ({ ...current, date: event.target.value }))}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1.5 block font-medium text-slate-700">Payment method</span>
-              <select
-                aria-label="Payment method"
-                value={form.paymentMethod}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, paymentMethod: event.target.value as PaymentMethod }))
-                }
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-              >
-                {paymentMethods.map((method) => (
-                  <option key={method.value} value={method.value}>
-                    {method.label}
-                  </option>
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="space-y-4">
+            <div className="flex justify-end">
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                {(["retail", "wholesale"] as const).map((list) => (
+                  <button
+                    key={list}
+                    type="button"
+                    onClick={() =>
+                      setForm((current) => ({
+                        ...current,
+                        priceList: list,
+                        lines: current.lines.map((line) =>
+                          line.productId ? { ...line, rate: rateFor(line.productId, list) } : line,
+                        ),
+                      }))
+                    }
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium capitalize ${
+                      form.priceList === list ? "bg-[#1e4bb8] text-white" : "text-slate-500"
+                    }`}
+                  >
+                    {list}
+                  </button>
                 ))}
-              </select>
-            </label>
-            <label className="block text-sm sm:col-span-2">
-              <span className="mb-1.5 block font-medium text-slate-700">Invoice number</span>
-              <input
-                aria-label="Invoice number"
-                value={form.number}
-                onChange={(event) => setForm((current) => ({ ...current, number: event.target.value }))}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-blue-400"
-              />
-              {form.walkIn ? (
-                <span className="mt-1 block text-xs text-slate-500">Generated for this walk-in sale. You can change it.</span>
-              ) : null}
-            </label>
-          </div>
-
-          <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] text-sm">
-                <thead className="bg-slate-50 text-left text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-3 font-medium">#</th>
-                    <th className="px-3 py-3 font-medium">Product name</th>
-                    <th className="px-3 py-3 font-medium">Description</th>
-                    <th className="px-3 py-3 font-medium">Qty</th>
-                    <th className="px-3 py-3 font-medium">Rate</th>
-                    <th className="px-3 py-3 font-medium">Discount</th>
-                    <th className="px-3 py-3 text-right font-medium"> </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {form.lines.map((line, index) => {
-                    const taken = new Set(
-                      form.lines.filter((other) => other.key !== line.key && other.productId).map((other) => other.productId),
-                    );
-                    return (
-                      <tr key={line.key} className="border-t border-slate-100">
-                        <td className="px-3 py-3 text-slate-500">{index + 1}</td>
-                        <td className="px-3 py-3">
-                          <select
-                            aria-label="Product name"
-                            value={line.productId}
-                            onChange={(event) =>
-                              updateLine(line.key, {
-                                productId: event.target.value,
-                                rate: rateFor(event.target.value, form.priceList),
-                              })
-                            }
-                            className="h-10 w-full min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-                          >
-                            <option value="">Select product</option>
-                            {productOptions
-                              .filter((product) => product._id === line.productId || !taken.has(product._id))
-                              .map((product) => (
-                                <option key={product._id} value={product._id}>
-                                  {product.name}
-                                </option>
-                              ))}
-                          </select>
-                        </td>
-                        <td className="px-3 py-3">
-                          <input
-                            aria-label="Description"
-                            value={line.description}
-                            onChange={(event) => updateLine(line.key, { description: event.target.value })}
-                            className="h-10 w-full min-w-36 rounded-lg border border-slate-200 px-3 text-sm text-slate-700"
-                          />
-                        </td>
-                        <td className="px-3 py-3">
-                          <input
-                            aria-label="Quantity"
-                            inputMode="decimal"
-                            value={line.qty}
-                            onChange={(event) => updateLine(line.key, { qty: event.target.value })}
-                            className="h-10 w-20 rounded-lg border border-slate-200 px-3 text-sm text-slate-700"
-                          />
-                        </td>
-                        <td className="px-3 py-3">
-                          <input
-                            aria-label="Rate"
-                            inputMode="decimal"
-                            value={line.rate}
-                            onChange={(event) => updateLine(line.key, { rate: event.target.value })}
-                            className="h-10 w-24 rounded-lg border border-slate-200 px-3 text-sm text-slate-700"
-                          />
-                        </td>
-                        <td className="px-3 py-3">
-                          <input
-                            aria-label="Discount"
-                            inputMode="decimal"
-                            value={line.discount}
-                            onChange={(event) => updateLine(line.key, { discount: event.target.value })}
-                            className="h-10 w-24 rounded-lg border border-slate-200 px-3 text-sm text-slate-700"
-                          />
-                        </td>
-                        <td className="px-3 py-3 text-right">
-                          <button
-                            type="button"
-                            aria-label={`Delete line ${index + 1}`}
-                            onClick={() =>
-                              setForm((current) => ({
-                                ...current,
-                                lines: current.lines.filter((item) => item.key !== line.key),
-                              }))
-                            }
-                            className="inline-flex size-8 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50"
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              </div>
             </div>
-          </div>
 
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setForm((current) => ({
-                  ...current,
-                  next: current.next + 1,
-                  lines: [...current.lines, blankLine(`line-${current.next}`)],
-                }))
-              }
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Plus className="size-4" />
-              Add line
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm((current) => ({ ...current, next: current.next + 1, lines: [blankLine(`line-${current.next}`)] }))}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Clear all
-            </button>
-          </div>
-
-          <div className="mt-5 flex justify-end">
-            <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-sm font-medium text-slate-700">Order summary</p>
-              <dl className="mt-3 space-y-2 text-sm">
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-slate-500">Total quantity</dt>
-                  <dd className="font-medium text-slate-800">{formatQty(totalQty)}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-slate-500">Subtotal</dt>
-                  <dd className="font-medium text-slate-800">{formatMoney(subtotal)}</dd>
-                </div>
-                <label className="flex items-center justify-between gap-4">
-                  <span className="text-slate-500">Other charges</span>
-                  <input
-                    aria-label="Other charges"
-                    inputMode="decimal"
-                    value={form.otherCharges}
-                    onChange={(event) => setForm((current) => ({ ...current, otherCharges: event.target.value }))}
-                    className="h-9 w-28 rounded-lg border border-slate-200 bg-white px-3 text-right text-sm text-slate-700"
-                  />
-                </label>
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-slate-500">Discount</span>
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex rounded-lg bg-slate-200 p-0.5">
-                      {(["pkr", "percent"] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() => setForm((current) => ({ ...current, discountMode: mode }))}
-                          className={`rounded-md px-2 py-1 text-xs font-medium ${
-                            form.discountMode === mode ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                          }`}
-                        >
-                          {mode === "pkr" ? "PKR" : "%"}
-                        </button>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9rem_9rem_8rem]">
+                <div>
+                  <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Customer</span>
+                  <div className="mt-1.5 flex gap-2">
+                    <select
+                      aria-label="Customer"
+                      value={form.walkIn ? "walk-in" : form.customerId}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === "walk-in") {
+                          setForm((current) => ({ ...current, walkIn: true, customerId: "", billingAddress: "" }));
+                          return;
+                        }
+                        const party = customers.find((item) => item._id === value);
+                        setForm((current) => ({
+                          ...current,
+                          walkIn: false,
+                          customerId: value,
+                          billingAddress: party?.address ?? "",
+                        }));
+                      }}
+                      className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+                    >
+                      <option value="walk-in">Walk-in customer</option>
+                      {customers.map((party) => (
+                        <option key={party._id} value={party._id}>
+                          {party.name}
+                        </option>
                       ))}
-                    </div>
-                    <input
-                      aria-label="Order discount"
-                      inputMode="decimal"
-                      value={form.discount}
-                      onChange={(event) => setForm((current) => ({ ...current, discount: event.target.value }))}
-                      className="h-9 w-20 rounded-lg border border-slate-200 bg-white px-3 text-right text-sm text-slate-700"
-                    />
+                    </select>
+                    <button
+                      type="button"
+                      aria-label="Add customer"
+                      onClick={() => setAddingParty(true)}
+                      className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#1e4bb8] text-white hover:bg-[#183f9a]"
+                    >
+                      <Plus className="size-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-2">
-                  <dt className="font-medium text-slate-700">Total</dt>
-                  <dd className="text-lg font-semibold text-slate-900">{formatMoney(bill)}</dd>
-                </div>
-              </dl>
-              {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
-              <div className="mt-4 flex justify-end gap-2">
+                <label className="block">
+                  <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Billing address</span>
+                  <input
+                    aria-label="Billing address"
+                    value={form.billingAddress}
+                    onChange={(event) => setForm((current) => ({ ...current, billingAddress: event.target.value }))}
+                    placeholder="Billing address"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Invoice date</span>
+                  <input
+                    aria-label="Invoice date"
+                    type="date"
+                    value={form.date}
+                    onChange={(event) => setForm((current) => ({ ...current, date: event.target.value }))}
+                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-2 text-sm text-slate-700"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Payment</span>
+                  <select
+                    aria-label="Payment method"
+                    value={form.paymentMethod}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, paymentMethod: event.target.value as PaymentMethod }))
+                    }
+                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
+                  >
+                    {paymentMethods.map((method) => (
+                      <option key={method.value} value={method.value}>
+                        {method.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Invoice #</span>
+                  <input
+                    aria-label="Invoice number"
+                    value={form.number}
+                    onChange={(event) => setForm((current) => ({ ...current, number: event.target.value }))}
+                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#1e4bb8]"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                    <tr>
+                      <th className="w-10 px-3 py-3 font-medium">#</th>
+                      <th className="px-3 py-3 font-medium">Product</th>
+                      <th className="px-3 py-3 font-medium">Description</th>
+                      <th className="w-20 px-3 py-3 font-medium">Qty</th>
+                      <th className="w-24 px-3 py-3 font-medium">Rate</th>
+                      <th className="w-20 px-3 py-3 font-medium">Disc</th>
+                      <th className="w-28 px-3 py-3 text-right font-medium">Amount</th>
+                      <th className="w-12 px-2 py-3" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {form.lines.map((line, index) => {
+                      const taken = new Set(
+                        form.lines.filter((other) => other.key !== line.key && other.productId).map((other) => other.productId),
+                      );
+                      return (
+                        <tr key={line.key} className="border-t border-slate-100">
+                          <td className="px-3 py-2 text-slate-400">{index + 1}</td>
+                          <td className="px-3 py-2">
+                            <select
+                              aria-label="Product"
+                              value={line.productId}
+                              onChange={(event) =>
+                                updateLine(line.key, {
+                                  productId: event.target.value,
+                                  rate: rateFor(event.target.value, form.priceList),
+                                })
+                              }
+                              className="h-9 w-full min-w-36 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
+                            >
+                              <option value="">Select product...</option>
+                              {productOptions
+                                .filter((product) => product._id === line.productId || !taken.has(product._id))
+                                .map((product) => (
+                                  <option key={product._id} value={product._id}>
+                                    {product.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              aria-label="Description"
+                              value={line.description}
+                              placeholder="Description"
+                              onChange={(event) => updateLine(line.key, { description: event.target.value })}
+                              className="h-9 w-full min-w-28 rounded-lg border border-slate-200 px-2 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              aria-label="Quantity"
+                              inputMode="decimal"
+                              value={line.qty}
+                              onChange={(event) => updateLine(line.key, { qty: event.target.value })}
+                              className="h-9 w-full rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8]"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              aria-label="Rate"
+                              inputMode="decimal"
+                              value={line.rate}
+                              onChange={(event) => updateLine(line.key, { rate: event.target.value })}
+                              className="h-9 w-full rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8]"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              aria-label="Line discount"
+                              inputMode="decimal"
+                              value={line.discount}
+                              onChange={(event) => updateLine(line.key, { discount: event.target.value })}
+                              className="h-9 w-full rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8]"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right font-medium text-slate-800">
+                            {formatMoney(line.productId ? netLine(line) : 0)}
+                          </td>
+                          <td className="px-2 py-2 text-right">
+                            <button
+                              type="button"
+                              aria-label={`Delete line ${index + 1}`}
+                              onClick={() =>
+                                setForm((current) => ({
+                                  ...current,
+                                  lines:
+                                    current.lines.length === 1
+                                      ? [blankLine(current.lines[0]?.key ?? "line-1")]
+                                      : current.lines.filter((item) => item.key !== line.key),
+                                }))
+                              }
+                              className="inline-flex size-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-3">
                 <button
                   type="button"
-                  onClick={() => navigate("/sales/invoices")}
-                  className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      next: current.next + 1,
+                      lines: [...current.lines, blankLine(`line-${current.next}`)],
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e4bb8] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#183f9a]"
                 >
-                  Cancel
+                  <Plus className="size-4" />
+                  Add line
                 </button>
                 <button
                   type="button"
-                  disabled={saving}
-                  onClick={() => void generate()}
-                  className="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+                  onClick={() =>
+                    setForm((current) => ({ ...current, next: current.next + 1, lines: [blankLine(`line-${current.next}`)] }))
+                  }
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
                 >
-                  {saving ? "Saving..." : "Generate invoice"}
+                  Clear all
                 </button>
               </div>
             </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block rounded-2xl border border-slate-200 bg-white p-4">
+                <span className="text-sm font-medium text-slate-700">Invoice message</span>
+                <textarea
+                  aria-label="Invoice message"
+                  value={form.invoiceMessage}
+                  rows={3}
+                  onChange={(event) => setForm((current) => ({ ...current, invoiceMessage: event.target.value }))}
+                  placeholder="Thank you for your business!"
+                  className="mt-2 w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+                />
+              </label>
+              <label className="block rounded-2xl border border-slate-200 bg-white p-4">
+                <span className="text-sm font-medium text-slate-700">Statement message</span>
+                <textarea
+                  aria-label="Statement message"
+                  value={form.statement}
+                  rows={3}
+                  onChange={(event) => setForm((current) => ({ ...current, statement: event.target.value }))}
+                  placeholder="Additional notes..."
+                  className="mt-2 w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+                />
+              </label>
+            </div>
           </div>
-        </>
+
+          <aside className="rounded-2xl border border-slate-200 bg-white p-4 xl:sticky xl:top-4">
+            <div className="flex items-center justify-between">
+              <p className="font-semibold text-slate-800">Order summary</p>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{itemCount} items</span>
+            </div>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-500">Total qty</dt>
+                <dd className="font-medium text-slate-800">{formatQty(totalQty)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-500">Subtotal</dt>
+                <dd className="font-medium text-slate-800">{formatMoney(subtotal)}</dd>
+              </div>
+              <label className="flex items-center justify-between gap-3">
+                <span className="text-slate-500">Other charges</span>
+                <input
+                  aria-label="Other charges"
+                  inputMode="decimal"
+                  value={form.otherCharges}
+                  onChange={(event) => setForm((current) => ({ ...current, otherCharges: event.target.value }))}
+                  className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8]"
+                />
+              </label>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-500">Discount</span>
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setForm((current) => ({ ...current, discountMode: "pkr" }))}
+                      className={`rounded-md px-2 py-1 text-xs font-medium ${
+                        form.discountMode === "pkr" ? "bg-[#1e4bb8] text-white" : "text-slate-500"
+                      }`}
+                    >
+                      Rs
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm((current) => ({ ...current, discountMode: "percent" }))}
+                      className={`rounded-md px-2 py-1 text-xs font-medium ${
+                        form.discountMode === "percent" ? "bg-[#1e4bb8] text-white" : "text-slate-500"
+                      }`}
+                    >
+                      %
+                    </button>
+                  </div>
+                  <input
+                    aria-label="Order discount"
+                    inputMode="decimal"
+                    value={form.discount}
+                    onChange={(event) => setForm((current) => ({ ...current, discount: event.target.value }))}
+                    className="h-9 w-16 rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8]"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-500">Previous due</dt>
+                <dd className="font-medium text-slate-800">{formatMoney(dueBefore)}</dd>
+              </div>
+            </dl>
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <p className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">This bill</p>
+              <p className="text-3xl font-bold text-[#1e4bb8]">{formatMoney(bill)}</p>
+              <p className="text-xs text-slate-400">Pakistani rupee (PKR)</p>
+            </div>
+            <label className="mt-4 flex items-center justify-between gap-3 text-sm">
+              <span className="text-slate-500">Paid · {paymentLabel(form.paymentMethod)}</span>
+              <input
+                aria-label="Amount paid"
+                inputMode="decimal"
+                value={form.paid}
+                disabled={Boolean(invoiceId)}
+                onChange={(event) => setForm((current) => ({ ...current, paid: event.target.value }))}
+                className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8] disabled:bg-slate-50"
+              />
+            </label>
+            <div className="mt-4 rounded-xl bg-blue-50 px-3 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-[#1e4bb8]">Remaining balance</span>
+                <span className="text-lg font-bold text-[#1e4bb8]">{formatMoney(Math.max(0, remaining))}</span>
+              </div>
+              <p className="mt-0.5 text-xs text-[#1e4bb8]/70">{remaining <= 0.001 ? "Account settled" : "Still due"}</p>
+            </div>
+            {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void generate(true)}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#1e4bb8] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#183f9a] disabled:opacity-60"
+            >
+              <Printer className="size-4" />
+              {saving ? "Saving..." : "Save & Print"}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void generate(false)}
+              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#1e4bb8] px-3 py-2.5 text-sm font-medium text-[#1e4bb8] hover:bg-blue-50 disabled:opacity-60"
+            >
+              <Save className="size-4" />
+              Save
+            </button>
+          </aside>
+        </div>
       )}
+      {addingParty ? <PartyFormModal party={null} onClose={() => setAddingParty(false)} /> : null}
     </div>
   );
 }

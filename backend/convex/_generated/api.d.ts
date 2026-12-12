@@ -17,6 +17,7 @@ import type * as health from "../health.js";
 import type * as invoices from "../invoices.js";
 import type * as parties from "../parties.js";
 import type * as products from "../products.js";
+import type * as purchases from "../purchases.js";
 import type * as salesReturns from "../salesReturns.js";
 import type * as search from "../search.js";
 
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   invoices: typeof invoices;
   parties: typeof parties;
   products: typeof products;
+  purchases: typeof purchases;
   salesReturns: typeof salesReturns;
   search: typeof search;
 }>;
