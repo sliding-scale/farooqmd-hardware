@@ -633,7 +633,7 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
     <article className="invoice-sheet rounded-2xl bg-white p-6 text-slate-800 shadow-xl">
       <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <p className="text-lg font-semibold">Hardware Shop</p>
+          <p className="text-lg font-semibold">FarooqMD Hardware</p>
           <p className="text-sm capitalize text-slate-500">{receipt.priceList} receipt</p>
         </div>
         <div className="text-right text-sm">

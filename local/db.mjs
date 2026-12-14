@@ -1,11 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDevelopmentDatabase, isPackaged, readyFile, sqliteFile } from "./paths.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const file = process.env.SHOP_SQLITE || join(root, "data", "shop.sqlite");
+const file = sqliteFile();
+const installing = process.argv.includes("--install-sync");
+if (installing && isDevelopmentDatabase(file)) {
+  console.error("Refusing to sync into the development database.");
+  process.exit(1);
+}
+if (installing && isPackaged() && !existsSync(readyFile())) {
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(`${file}${suffix}`, { force: true });
+}
 mkdirSync(dirname(file), { recursive: true });
 
 export const db = new DatabaseSync(file);
@@ -34,6 +41,9 @@ const tables = [
   "expenseCategories",
   "expenses",
   "users",
+  "bankAccounts",
+  "financeMoves",
+  "cashBooks",
 ];
 
 for (const table of tables) {

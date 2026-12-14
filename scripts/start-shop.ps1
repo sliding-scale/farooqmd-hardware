@@ -16,7 +16,7 @@ function Write-Log([string]$message) {
 
 function Show-Notice([string]$message, [int]$seconds = 0, [int]$icon = 48) {
   $shell = New-Object -ComObject WScript.Shell
-  $shell.Popup($message, $seconds, "Hardware Shop", $icon) | Out-Null
+  $shell.Popup($message, $seconds, "FarooqMD Hardware", $icon) | Out-Null
 }
 
 function Test-Listening([int]$port) {
@@ -58,7 +58,7 @@ if ((Test-Listening 4173) -and (Test-Listening 4180)) {
 
 if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
   Write-Log "npx was not found on PATH."
-  Show-Notice "Node.js is not available in this shortcut. Install Node.js, then double-click Hardware Shop again."
+  Show-Notice "Node.js is not available in this shortcut. Install Node.js, then double-click FarooqMD Hardware again."
   exit 1
 }
 
@@ -127,5 +127,5 @@ if ($dashboardReady) {
 }
 
 Write-Log "Dashboard did not start within 90 seconds."
-Show-Notice "Hardware Shop did not start. See scripts\logs\start-shop.log."
+Show-Notice "FarooqMD Hardware did not start. See scripts\logs\start-shop.log."
 exit 1
