@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { errorMessage } from "../sales/format";
 
 type CatalogItem = {
   _id: string;
@@ -36,7 +37,7 @@ export function CatalogPage({
       await onDelete(pendingDelete._id);
       setPendingDelete(null);
     } catch (caught) {
-      setDeleteError(caught instanceof Error ? caught.message : "Could not delete this.");
+      setDeleteError(errorMessage(caught, "Could not delete this."));
     } finally {
       setDeleting(false);
     }
@@ -207,7 +208,7 @@ function CatalogForm({
       });
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save.");
+      setError(errorMessage(caught, "Could not save."));
     } finally {
       setSaving(false);
     }

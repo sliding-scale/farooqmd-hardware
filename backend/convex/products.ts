@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 
 const genericUnits = ["Piece", "Box", "Kg", "Meter"];
@@ -36,14 +36,22 @@ function quantity(value: number, label: string) {
   return value;
 }
 
-async function nextSku(ctx: MutationCtx) {
+async function nextSku(ctx: QueryCtx | MutationCtx) {
   const products = await ctx.db.query("products").collect();
   let max = 0;
+  const taken = new Set<string>();
   for (const product of products) {
-    const match = /^P(\d+)$/.exec(product.sku);
+    taken.add(product.sku.toLowerCase());
+    const match = /^P(\d+)$/i.exec(product.sku);
     if (match) max = Math.max(max, Number(match[1]));
   }
-  return `P${String(max + 1).padStart(4, "0")}`;
+  let next = max + 1;
+  let sku = `P${String(next).padStart(4, "0")}`;
+  while (taken.has(sku.toLowerCase())) {
+    next += 1;
+    sku = `P${String(next).padStart(4, "0")}`;
+  }
+  return sku;
 }
 
 async function assertSku(ctx: MutationCtx, sku: string, exceptId?: Id<"products">) {
@@ -77,10 +85,16 @@ export const generateUploadUrl = mutation({
   },
 });
 
+export const suggestSku = query({
+  args: {},
+  handler: async (ctx) => {
+    return await nextSku(ctx);
+  },
+});
+
 export const create = mutation({
   args: {
     name: v.string(),
-    sku: v.string(),
     categoryId: v.id("categories"),
     brandId: v.optional(v.id("brands")),
     unit: v.optional(v.string()),
@@ -96,7 +110,7 @@ export const create = mutation({
     if (!Number.isFinite(args.packSize) || args.packSize <= 0) {
       throw new Error("Pack size must be more than zero.");
     }
-    const sku = await assertSku(ctx, args.sku.trim() || (await nextSku(ctx)));
+    const sku = await nextSku(ctx);
     const qty = quantity(args.qty, "Initial quantity");
     const costPrice = money(args.costPrice, "Cost price");
     const salePrice = money(args.salePrice, "Sell price");

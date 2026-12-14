@@ -149,7 +149,7 @@ export const pages: Page[] = [
   {
     path: "/administration",
     title: "Administration",
-    description: "Staff who can use this shop PC.",
+    description: "Add the people who can sign in, and choose the one admin.",
   },
   {
     path: "/branches",
@@ -207,6 +207,43 @@ export const nav: NavItem[] = [
   { kind: "link", label: "Administration", to: "/administration", icon: Settings },
 ];
 
+const workerPaths = new Set([
+  "/dashboard",
+  "/parties",
+  "/products",
+  "/products/adjustments",
+  "/products/categories",
+  "/products/brands",
+  "/sales/invoices/new",
+  "/sales/pos",
+  "/sales/returns",
+  "/sales/returns/new",
+  "/purchases/new",
+  "/purchases/payments",
+  "/purchases/returns",
+  "/purchases/returns/new",
+  "/expenses",
+  "/expenses/categories",
+]);
+
+export function workerCanVisit(pathname: string) {
+  return workerPaths.has(pathname);
+}
+
+export function navForRole(role: "admin" | "worker"): NavItem[] {
+  if (role === "admin") return nav;
+  const items: NavItem[] = [];
+  for (const item of nav) {
+    if (item.kind === "link") {
+      if (workerCanVisit(item.to)) items.push(item);
+      continue;
+    }
+    const children = item.children.filter((link) => workerCanVisit(link.to));
+    if (children.length > 0) items.push({ ...item, children });
+  }
+  return items;
+}
+
 export function findPage(pathname: string) {
   return pages.find((page) => page.path === pathname);
 }
@@ -224,12 +261,14 @@ function matchingChild(pathname: string, children: NavLink[]) {
     .sort((a, b) => b.to.length - a.to.length)[0];
 }
 
-export function breadcrumbsFor(pathname: string): Crumb[] {
-  if (pathname === "/dashboard") return [{ label: "Dashboard" }];
+export function breadcrumbsFor(pathname: string, role: "admin" | "worker" = "admin"): Crumb[] {
+  if (pathname === "/dashboard" || (role === "worker" && pathname === "/sales/pos")) {
+    return [{ label: role === "worker" && pathname === "/sales/pos" ? "POS" : "Dashboard" }];
+  }
   if (pathname === "/sales/returns/new") {
     return [
       { label: "Dashboard", to: "/dashboard" },
-      { label: "Sales", to: "/sales/invoices" },
+      { label: "Sales", to: role === "worker" ? "/sales/pos" : "/sales/invoices" },
       { label: "Sales Returns", to: "/sales/returns" },
       { label: "New return" },
     ];
@@ -237,7 +276,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   if (pathname === "/purchases/returns/new") {
     return [
       { label: "Dashboard", to: "/dashboard" },
-      { label: "Purchases", to: "/purchases" },
+      { label: "Purchases", to: role === "worker" ? "/purchases/new" : "/purchases" },
       { label: "Purchase Returns", to: "/purchases/returns" },
       { label: "New return" },
     ];
@@ -245,7 +284,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
 
   const crumbs: Crumb[] = [{ label: "Dashboard", to: "/dashboard" }];
 
-  for (const item of nav) {
+  for (const item of navForRole(role)) {
     if (item.kind === "link") {
       if (pathname === item.to || pathname.startsWith(`${item.to}/`)) {
         crumbs.push({ label: item.label });
@@ -256,7 +295,13 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
 
     const child = matchingChild(pathname, item.children);
     if (!child) continue;
-    crumbs.push({ label: item.label, to: item.children[0]?.to });
+    const parentTo =
+      role === "worker" && item.label === "Sales"
+        ? "/sales/pos"
+        : role === "worker" && item.label === "Purchases"
+          ? "/purchases/new"
+          : item.children[0]?.to;
+    crumbs.push({ label: item.label, to: parentTo });
     crumbs.push({ label: child.label });
     return crumbs;
   }

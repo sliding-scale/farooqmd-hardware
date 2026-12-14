@@ -1,8 +1,8 @@
-import { useMutation } from "convex/react";
+import { api, useMutation } from "../../lib/localApi";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "../sales/format";
 import { paymentMethods, type PaymentMethod } from "./paymentMethods";
 
 export type ExpenseDraft = {
@@ -41,13 +41,6 @@ function millisToInput(value: number) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function errorMessage(caught: unknown, fallback: string) {
-  if (!(caught instanceof Error)) return fallback;
-  const line =
-    caught.message.split("\n").find((part) => part.includes("Uncaught Error:")) ?? caught.message;
-  return line.replace(/^Uncaught Error:\s*/, "").trim() || fallback;
 }
 
 export function ExpenseFormModal({

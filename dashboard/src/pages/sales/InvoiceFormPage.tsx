@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
+import { useAuth } from "../../lib/auth";
 import { Plus, Printer, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { PartyFormModal } from "../parties/PartyFormModal";
@@ -83,6 +83,8 @@ export function InvoiceFormPage() {
   const createInvoice = useMutation(api.invoices.create);
   const updateInvoice = useMutation(api.invoices.update);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const afterSave = user.role === "worker" ? "/sales/pos" : "/sales/invoices";
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -127,7 +129,7 @@ export function InvoiceFormPage() {
   const dueCustomerId = !form.walkIn && form.customerId ? (form.customerId as Id<"parties">) : undefined;
   const previousDue = useQuery(
     api.invoices.balance,
-    dueCustomerId ? { customerId: dueCustomerId, exceptInvoiceId: invoiceId } : "skip",
+    user.role === "admin" && dueCustomerId ? { customerId: dueCustomerId, exceptInvoiceId: invoiceId } : "skip",
   );
   const customers = [...(parties ?? [])]
     .filter((party) => !party.isWalkIn && (party.type !== "vendor" || party._id === form.customerId))
@@ -150,7 +152,7 @@ export function InvoiceFormPage() {
         : 0;
   const bill = Math.max(0, Math.round((subtotal + (Number.isFinite(charges) ? charges : 0) - discountAmount) * 100) / 100);
   const paidNow = moneyInput(active.paid);
-  const dueBefore = active.walkIn ? 0 : (previousDue ?? 0);
+  const dueBefore = user.role === "admin" && !active.walkIn ? (previousDue ?? 0) : 0;
   const remaining = Math.round((dueBefore + bill - (Number.isFinite(paidNow) ? paidNow : 0)) * 100) / 100;
   const itemCount = active.lines.filter((line) => line.productId).length;
   const customerName = active.walkIn
@@ -254,7 +256,7 @@ export function InvoiceFormPage() {
         setSheet(form);
         window.setTimeout(() => window.print(), 80);
       } else {
-        navigate("/sales/invoices");
+        navigate(afterSave);
       }
       setSaving(false);
     } catch (caught) {
@@ -274,10 +276,10 @@ export function InvoiceFormPage() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => navigate("/sales/invoices")}
+              onClick={() => navigate(afterSave)}
               className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Back to invoices
+              {user.role === "worker" ? "Back to POS" : "Back to invoices"}
             </button>
             <button
               type="button"
@@ -697,10 +699,12 @@ export function InvoiceFormPage() {
                   />
                 </div>
               </div>
-              <div className="flex items-center justify-between">
-                <dt className="text-slate-500">Previous due</dt>
-                <dd className="font-medium text-slate-800">{formatMoney(dueBefore)}</dd>
-              </div>
+              {user.role === "admin" ? (
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">Previous due</dt>
+                  <dd className="font-medium text-slate-800">{formatMoney(dueBefore)}</dd>
+                </div>
+              ) : null}
             </dl>
             <div className="mt-4 border-t border-slate-100 pt-3">
               <p className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">This bill</p>

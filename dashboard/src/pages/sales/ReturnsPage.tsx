@@ -1,8 +1,7 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "./format";

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ChevronDown, Store } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
-import { nav, type NavLink as NavLinkItem } from "../../nav";
+import { useAuth } from "../../lib/auth";
+import { navForRole, type NavLink as NavLinkItem } from "../../nav";
 import type { LucideIcon } from "lucide-react";
 
 function itemClass(isActive: boolean) {
@@ -72,6 +73,7 @@ function NavGroup({
 }
 
 export function Sidebar({ collapsed }: { collapsed: boolean }) {
+  const { user } = useAuth();
   const { pathname } = useLocation();
   const [flyout, setFlyout] = useState<{
     label: string;
@@ -83,7 +85,8 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
     setFlyoutPath(pathname);
     setFlyout(null);
   }
-  const openGroup = nav.find(
+  const items = navForRole(user.role);
+  const openGroup = items.find(
     (item) => item.kind === "group" && item.label === flyout?.label,
   );
 
@@ -102,7 +105,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         )}
       </div>
       <nav className={`sidebar-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>
-        {nav.map((item) =>
+        {items.map((item) =>
           item.kind === "link" ? (
             <NavLink
               key={item.to}

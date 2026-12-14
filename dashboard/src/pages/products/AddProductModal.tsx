@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, authHeader, useQuery, useMutation } from "../../lib/localApi";
 import { Image as ImageIcon, Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "../sales/format";
 
 type Step = "info" | "pricing";
 
@@ -14,11 +14,11 @@ const fieldClass =
 export function AddProductModal({ onClose }: { onClose: () => void }) {
   const categories = useQuery(api.categories.list);
   const brands = useQuery(api.brands.list);
+  const nextCode = useQuery(api.products.suggestSku);
   const create = useMutation(api.products.create);
   const generateUploadUrl = useMutation(api.products.generateUploadUrl);
   const [step, setStep] = useState<Step>("info");
   const [name, setName] = useState("");
-  const [sku, setSku] = useState("");
   const [qty, setQty] = useState("0");
   const [categoryId, setCategoryId] = useState("");
   const [brandId, setBrandId] = useState("");
@@ -91,7 +91,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
         const uploadUrl = await generateUploadUrl();
         const response = await fetch(uploadUrl, {
           method: "POST",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
+          headers: { "Content-Type": file.type || "application/octet-stream", ...authHeader() },
           body: file,
         });
         if (!response.ok) throw new Error("Could not upload the image.");
@@ -100,7 +100,6 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
       }
       await create({
         name,
-        sku,
         categoryId: categoryId as Id<"categories">,
         brandId: brandId ? (brandId as Id<"brands">) : undefined,
         unit: unit || undefined,
@@ -112,7 +111,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
       });
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save this product.");
+      setError(errorMessage(caught, "Could not save this product."));
     } finally {
       setSaving(false);
     }
@@ -186,11 +185,15 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
                 <label className="block text-sm font-medium text-slate-800">
                   Product Code
                   <input
-                    value={sku}
-                    onChange={(event) => setSku(event.target.value)}
-                    placeholder="e.g., P0001"
-                    className={fieldClass}
+                    value={nextCode ?? ""}
+                    readOnly
+                    tabIndex={-1}
+                    placeholder="Assigning…"
+                    className={`${fieldClass} cursor-default bg-slate-50 text-slate-600`}
                   />
+                  <span className="mt-1 block text-xs font-normal text-slate-400">
+                    Assigned automatically.
+                  </span>
                 </label>
                 <label className="block text-sm font-medium text-slate-800">
                   Initial Qty<span className="text-rose-500">*</span>

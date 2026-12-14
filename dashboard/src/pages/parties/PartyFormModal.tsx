@@ -1,7 +1,7 @@
-import { useMutation } from "convex/react";
+import { api, useMutation } from "../../lib/localApi";
 import { useEffect, useState, type FormEvent } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "../sales/format";
 import { partyTypeClass, partyTypeLabel, partyTypes, type PartyType } from "./partyTypes";
 
 export type PartyDraft = {
@@ -62,7 +62,7 @@ export function PartyFormModal({
       }
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save this party.");
+      setError(errorMessage(caught, "Could not save this party."));
       setSaving(false);
     }
   }

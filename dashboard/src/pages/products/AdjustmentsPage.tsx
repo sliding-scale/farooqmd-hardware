@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Activity, Eye, Plus, RotateCcw, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "../sales/format";
 import { AdjustmentFormModal } from "./AdjustmentFormModal";
 import { adjustmentReasons, reasonClass, reasonLabel, type AdjustmentReason } from "./adjustmentReasons";
 
@@ -44,13 +44,6 @@ function todayInput() {
 
 function todayKey() {
   return dayKey(Date.now());
-}
-
-function errorMessage(caught: unknown, fallback: string) {
-  if (!(caught instanceof Error)) return fallback;
-  const line =
-    caught.message.split("\n").find((part) => part.includes("Uncaught Error:")) ?? caught.message;
-  return line.replace(/^Uncaught Error:\s*/, "").trim() || fallback;
 }
 
 export function AdjustmentsPage() {

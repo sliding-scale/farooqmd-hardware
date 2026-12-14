@@ -1,7 +1,6 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Banknote, Minus, Plus, Printer, Save, Search, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, todayInput } from "./format";

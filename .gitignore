@@ -3,3 +3,5 @@ dist/
 *.local
 .convex/
 .DS_Store
+data/
+scripts/logs/

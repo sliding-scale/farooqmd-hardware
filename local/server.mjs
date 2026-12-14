@@ -1,0 +1,135 @@
+import { createServer } from "node:http";
+import { ensureAdmin, login, logout, sessionUser } from "./auth.mjs";
+import { db } from "./db.mjs";
+import { keepUpload, mutate, query, storedFile } from "./engine.mjs";
+import { syncOnce, syncStatus } from "./sync.mjs";
+
+function runMutation(name, args) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const value = mutate(name, args);
+    db.exec("COMMIT");
+    return value;
+  } catch (caught) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // The statement already ended the transaction.
+    }
+    throw caught;
+  }
+}
+
+const port = 4180;
+
+function send(response, status, body) {
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type, authorization",
+  });
+  response.end(JSON.stringify(body));
+}
+
+function readBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => resolve(Buffer.concat(chunks)));
+    request.on("error", reject);
+  });
+}
+
+function bearer(request) {
+  const header = request.headers.authorization || "";
+  const match = /^Bearer\s+(.+)$/i.exec(Array.isArray(header) ? header[0] : header);
+  return match?.[1]?.trim() || "";
+}
+
+function requireUser(request, response) {
+  const user = sessionUser(bearer(request));
+  if (!user) {
+    send(response, 401, { error: "Sign in again." });
+    return null;
+  }
+  return user;
+}
+
+const server = createServer(async (request, response) => {
+  if (request.method === "OPTIONS") {
+    send(response, 204, {});
+    return;
+  }
+  const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+  try {
+    if (request.method === "GET" && url.pathname === "/status") {
+      send(response, 200, syncStatus());
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/login") {
+      const payload = JSON.parse((await readBody(request)).toString() || "{}");
+      send(response, 200, login(payload.email, payload.password));
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/logout") {
+      logout(bearer(request));
+      send(response, 200, {});
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/me") {
+      const user = sessionUser(bearer(request));
+      if (!user) {
+        send(response, 401, { error: "Sign in again." });
+        return;
+      }
+      send(response, 200, { user });
+      return;
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/files/")) {
+      const file = storedFile(decodeURIComponent(url.pathname.slice("/files/".length)));
+      if (!file) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": file.mime, "access-control-allow-origin": "*" });
+      response.end(file.bytes);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/upload") {
+      if (!requireUser(request, response)) return;
+      const bytes = await readBody(request);
+      const id = keepUpload(bytes, request.headers["content-type"] || "application/octet-stream");
+      send(response, 200, { storageId: id });
+      return;
+    }
+    if (request.method === "POST" && (url.pathname === "/query" || url.pathname === "/mutation")) {
+      const user = requireUser(request, response);
+      if (!user) return;
+      const payload = JSON.parse((await readBody(request)).toString() || "{}");
+      const name = String(payload.name ?? "");
+      if (name.startsWith("users:") && user.role !== "admin") {
+        send(response, 403, { error: "Only the admin can manage users." });
+        return;
+      }
+      const value = url.pathname === "/query" ? query(name, payload.args ?? {}) : runMutation(name, payload.args ?? {});
+      send(response, 200, { value });
+      return;
+    }
+    send(response, 404, { error: "Not found." });
+  } catch (caught) {
+    send(response, 400, { error: caught instanceof Error ? caught.message : "Could not complete that." });
+  }
+});
+
+ensureAdmin();
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`Shop database listening on http://127.0.0.1:${port}`);
+});
+
+setInterval(() => {
+  void syncOnce();
+}, 4000);
+void syncOnce();

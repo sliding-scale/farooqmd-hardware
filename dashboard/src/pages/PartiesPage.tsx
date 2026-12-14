@@ -1,9 +1,9 @@
-import { useQuery, useMutation } from "convex/react";
+import { api, useQuery, useMutation } from "../lib/localApi";
 import { MoreHorizontal, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { api } from "../../../backend/convex/_generated/api";
 import type { Id } from "../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "./sales/format";
 import { PartyFormModal, type PartyDraft } from "./parties/PartyFormModal";
 import {
   partyTypeClass,
@@ -97,9 +97,7 @@ export function PartiesPage() {
       await removeParty({ id: pendingDelete._id });
       setPendingDelete(null);
     } catch (caught) {
-      setDeleteError(
-        caught instanceof Error ? caught.message : "Could not delete this party.",
-      );
+      setDeleteError(errorMessage(caught, "Could not delete this party."));
     } finally {
       setDeleting(false);
     }

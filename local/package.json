@@ -1,0 +1,9 @@
+{
+  "name": "local",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "convex": "^1.51.2"
+  }
+}

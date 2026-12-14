@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../lib/localApi";
+import { useAuth } from "../lib/auth";
 import { Box, Layers, Pencil, Search, Trash2, TrendingUp, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api } from "../../../backend/convex/_generated/api";
 import { formatMoney } from "../lib/money";
+import { errorMessage } from "./sales/format";
 import { AddProductModal } from "./products/AddProductModal";
 import { ImportProductsModal } from "./products/ImportProductsModal";
 import { ProductEditModal, type ProductDraft } from "./products/ProductEditModal";
@@ -22,6 +23,8 @@ function matchesQuery(product: ProductDraft, query: string) {
 }
 
 export function ProductsPage() {
+  const { user } = useAuth();
+  const showCost = user.role === "admin";
   const products = useQuery(api.products.list);
   const categories = useQuery(api.categories.list);
   const brands = useQuery(api.brands.list);
@@ -62,9 +65,7 @@ export function ProductsPage() {
       await removeProduct({ id: pendingDelete._id });
       setPendingDelete(null);
     } catch (caught) {
-      setDeleteError(
-        caught instanceof Error ? caught.message : "Could not delete this product.",
-      );
+      setDeleteError(errorMessage(caught, "Could not delete this product."));
     } finally {
       setDeleting(false);
     }
@@ -96,7 +97,7 @@ export function ProductsPage() {
         </div>
       </div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      <div className={`mt-5 grid gap-3 ${showCost ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <Summary
           label="Total Items"
           value={loading ? "—" : formatQty(rows.length)}
@@ -111,13 +112,15 @@ export function ProductsPage() {
           iconClass="bg-amber-100 text-amber-600"
           icon={<Layers className="size-5" />}
         />
-        <Summary
-          label="Stock Value"
-          value={loading ? "—" : formatMoney(stockValue)}
-          card="bg-emerald-50"
-          iconClass="bg-emerald-100 text-emerald-600"
-          icon={<TrendingUp className="size-5" />}
-        />
+        {showCost ? (
+          <Summary
+            label="Stock Value"
+            value={loading ? "—" : formatMoney(stockValue)}
+            card="bg-emerald-50"
+            iconClass="bg-emerald-100 text-emerald-600"
+            icon={<TrendingUp className="size-5" />}
+          />
+        ) : null}
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -184,7 +187,7 @@ export function ProductsPage() {
                 <th className="px-4 py-3 font-medium">Location</th>
                 <th className="px-4 py-3 font-medium">Category</th>
                 <th className="px-4 py-3 font-medium">Brand</th>
-                <th className="px-4 py-3 text-right font-medium">Cost</th>
+                {showCost ? <th className="px-4 py-3 text-right font-medium">Cost</th> : null}
                 <th className="px-4 py-3 text-right font-medium">Sale</th>
                 <th className="px-4 py-3 text-right font-medium">Stock</th>
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
@@ -193,13 +196,13 @@ export function ProductsPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={showCost ? 9 : 8} className="px-4 py-10 text-center text-slate-500">
                     Loading products...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={showCost ? 9 : 8} className="px-4 py-10 text-center text-slate-500">
                     {products.length === 0
                       ? "No products yet. Import a CSV to add them."
                       : "No products match these filters."}
@@ -219,9 +222,11 @@ export function ProductsPage() {
                       <td className="px-4 py-3 text-slate-600">
                         {(product.brandId && brandName.get(product.brandId)) || "—"}
                       </td>
-                      <td className="px-4 py-3 text-right text-slate-700">
-                        {formatMoney(product.costPrice)}
-                      </td>
+                      {showCost ? (
+                        <td className="px-4 py-3 text-right text-slate-700">
+                          {formatMoney(product.costPrice)}
+                        </td>
+                      ) : null}
                       <td className="px-4 py-3 text-right text-slate-700">
                         {formatMoney(product.salePrice)}
                       </td>

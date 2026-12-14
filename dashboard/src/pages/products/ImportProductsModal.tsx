@@ -1,6 +1,6 @@
-import { useMutation } from "convex/react";
+import { api, useMutation } from "../../lib/localApi";
 import { useEffect, useState } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
+import { errorMessage } from "../sales/format";
 import { csvTemplate, parseProductCsv, type CsvProduct } from "./csv";
 
 export function ImportProductsModal({ onClose }: { onClose: () => void }) {
@@ -62,7 +62,7 @@ export function ImportProductsModal({ onClose }: { onClose: () => void }) {
       setResult(outcome);
       if (outcome.failed.length === 0) onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not import this file.");
+      setError(errorMessage(caught, "Could not import this file."));
     } finally {
       setSaving(false);
     }

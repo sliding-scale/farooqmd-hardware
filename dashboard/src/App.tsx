@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
-import { pages } from "./nav";
+import { useAuth } from "./lib/auth";
+import { pages, workerCanVisit } from "./nav";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PartiesPage } from "./pages/PartiesPage";
 import { ProductsPage } from "./pages/ProductsPage";
@@ -20,19 +22,32 @@ import { InvoicesPage } from "./pages/sales/InvoicesPage";
 import { NewReturnPage } from "./pages/sales/NewReturnPage";
 import { PosPage } from "./pages/sales/PosPage";
 import { ReturnsPage } from "./pages/sales/ReturnsPage";
+import { AdministrationPage } from "./pages/AdministrationPage";
 import { SectionPage } from "./pages/SectionPage";
+
+function HomeRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={user.role === "worker" ? "/sales/pos" : "/dashboard"} replace />;
+}
+
+function RoleRoute({ path, children }: { path: string; children: ReactNode }) {
+  const { user } = useAuth();
+  if (user.role === "worker" && !workerCanVisit(path)) return <Navigate to="/sales/pos" replace />;
+  return children;
+}
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route index element={<HomeRedirect />} />
         {pages.map((page) => (
           <Route
             key={page.path}
             path={page.path.slice(1)}
             element={
-              page.path === "/dashboard" ? (
+              <RoleRoute path={page.path}>
+              {page.path === "/dashboard" ? (
                 <DashboardPage />
               ) : page.path === "/parties" ? (
                 <PartiesPage />
@@ -66,15 +81,21 @@ export default function App() {
                 <PosPage />
               ) : page.path === "/sales/returns" ? (
                 <ReturnsPage />
+              ) : page.path === "/administration" ? (
+                <AdministrationPage />
               ) : (
                 <SectionPage title={page.title} description={page.description} />
-              )
+              )}
+              </RoleRoute>
             }
           />
         ))}
-        <Route path="sales/returns/new" element={<NewReturnPage />} />
-        <Route path="purchases/returns/new" element={<NewPurchaseReturnPage />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="sales/returns/new" element={<RoleRoute path="/sales/returns/new"><NewReturnPage /></RoleRoute>} />
+        <Route
+          path="purchases/returns/new"
+          element={<RoleRoute path="/purchases/returns/new"><NewPurchaseReturnPage /></RoleRoute>}
+        />
+        <Route path="*" element={<HomeRedirect />} />
       </Route>
     </Routes>
   );

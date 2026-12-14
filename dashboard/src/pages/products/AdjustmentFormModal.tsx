@@ -1,8 +1,8 @@
-import { useMutation } from "convex/react";
+import { api, useMutation } from "../../lib/localApi";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "../sales/format";
 import { adjustmentReasons, type AdjustmentReason } from "./adjustmentReasons";
 
 type AdjustmentProduct = {
@@ -47,13 +47,6 @@ function blankLine(): LineDraft {
     qty: "",
     direction: "in",
   };
-}
-
-function errorMessage(caught: unknown, fallback: string) {
-  if (!(caught instanceof Error)) return fallback;
-  const line =
-    caught.message.split("\n").find((part) => part.includes("Uncaught Error:")) ?? caught.message;
-  return line.replace(/^Uncaught Error:\s*/, "").trim() || fallback;
 }
 
 export function AdjustmentFormModal({

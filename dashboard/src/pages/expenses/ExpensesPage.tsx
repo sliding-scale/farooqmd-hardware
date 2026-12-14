@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
 import { CalendarRange, Pencil, Search, Trash2, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import { formatMoney } from "../../lib/money";
+import { errorMessage } from "../sales/format";
 import { ExpenseFormModal, type ExpenseDraft } from "./ExpenseFormModal";
 
 function formatDate(value: number) {
@@ -24,13 +24,6 @@ function inputDayKey(value: string) {
   const [year, month, day] = value.split("-").map(Number);
   if (!year || !month || !day) return null;
   return year * 10000 + month * 100 + day;
-}
-
-function errorMessage(caught: unknown, fallback: string) {
-  if (!(caught instanceof Error)) return fallback;
-  const line =
-    caught.message.split("\n").find((part) => part.includes("Uncaught Error:")) ?? caught.message;
-  return line.replace(/^Uncaught Error:\s*/, "").trim() || fallback;
 }
 
 export function ExpensesPage() {

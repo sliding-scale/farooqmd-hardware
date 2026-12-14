@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
+import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, lineAmount, todayInput } from "./format";
@@ -23,6 +23,8 @@ type ProductOption = {
 };
 
 export function NewReturnPage() {
+  const { user } = useAuth();
+  const showBalance = user.role === "admin";
   const parties = useQuery(api.parties.list);
   const createReturn = useMutation(api.salesReturns.create);
   const navigate = useNavigate();
@@ -378,18 +380,22 @@ export function NewReturnPage() {
         <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <p className="text-sm font-medium text-slate-700">Balance</p>
           <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-slate-500">Current balance</dt>
-              <dd className="font-medium text-slate-800">{balance === undefined ? "—" : formatMoney(balance)}</dd>
-            </div>
+            {showBalance ? (
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-slate-500">Current balance</dt>
+                <dd className="font-medium text-slate-800">{balance === undefined ? "—" : formatMoney(balance)}</dd>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-4">
               <dt className="text-slate-500">Return amount</dt>
               <dd className="font-medium text-rose-600">{formatMoney(returnAmount)}</dd>
             </div>
-            <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-2">
-              <dt className="font-medium text-slate-700">After return</dt>
-              <dd className="font-semibold text-slate-900">{after === null ? "—" : formatMoney(after)}</dd>
-            </div>
+            {showBalance ? (
+              <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-2">
+                <dt className="font-medium text-slate-700">After return</dt>
+                <dd className="font-semibold text-slate-900">{after === null ? "—" : formatMoney(after)}</dd>
+              </div>
+            ) : null}
           </dl>
           {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
           <div className="mt-4 flex justify-end gap-2">
