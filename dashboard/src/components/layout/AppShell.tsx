@@ -64,8 +64,8 @@ export function AppShell() {
         />
       ) : null}
       <div
-        className={`fixed inset-y-0 left-0 z-50 h-full w-56 shrink-0 shadow-xl transition-transform duration-200 ease-out md:static md:z-auto md:w-auto md:shadow-none ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+        className={`fixed inset-y-0 left-0 z-50 h-full w-56 shrink-0 shadow-xl transition-transform duration-200 ease-out md:static md:z-auto md:w-auto md:shadow-none md:transition-none ${
+          mobileOpen ? "translate-x-0" : "max-md:-translate-x-full"
         } ${mobileOpen ? "" : "max-md:pointer-events-none"}`}
         inert={narrow && !mobileOpen ? true : undefined}
       >

@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const release = join(root, "release");
@@ -228,6 +228,22 @@ writeFileSync(
 );
 run(process.execPath, ["--experimental-sea-config", "sea-config.json"], { cwd: release });
 copyFileSync(process.execPath, exe);
+const icon = join(root, "dashboard", "public", "favicon.ico");
+if (!existsSync(icon)) throw new Error("dashboard/public/favicon.ico is missing.");
+console.log("Setting the application icon.");
+const { rcedit } = await import(pathToFileURL(join(root, "local", "node_modules", "rcedit", "lib", "index.js")).href);
+await rcedit(exe, {
+  icon,
+  "file-version": "1.0.0",
+  "product-version": "1.0.0",
+  "version-string": {
+    FileDescription: "FarooqMD Hardware",
+    ProductName: "FarooqMD Hardware",
+    CompanyName: "FarooqMD Hardware",
+    OriginalFilename: "FarooqMD Hardware.exe",
+    InternalFilename: "FarooqMD Hardware",
+  },
+});
 await inject(exe, "NODE_SEA_BLOB", readFileSync(join(release, "sea-prep.blob")), {
   sentinelFuse: "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
   overwrite: true,

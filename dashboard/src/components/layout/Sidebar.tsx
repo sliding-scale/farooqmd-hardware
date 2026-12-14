@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Store } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
@@ -157,37 +158,40 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           ),
         )}
       </nav>
-      {collapsed && flyout && openGroup && openGroup.kind === "group" ? (
-        <>
-          <button
-            type="button"
-            aria-label="Close menu"
-            className="fixed inset-0 z-40 cursor-default"
-            onClick={() => setFlyout(null)}
-          />
-          <div
-            className="fixed z-50 w-48 rounded-xl bg-white p-2 text-slate-800 shadow-xl"
-            style={{ top: flyout.top, left: flyout.left }}
-          >
-            <p className="px-2 py-1 text-xs font-medium text-slate-400">{openGroup.label}</p>
-            {openGroup.children.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end
+      {collapsed && flyout && openGroup && openGroup.kind === "group"
+        ? createPortal(
+            <>
+              <button
+                type="button"
+                aria-label="Close menu"
+                className="fixed inset-0 z-[70] cursor-default"
                 onClick={() => setFlyout(null)}
-                className={({ isActive }) =>
-                  `block rounded-lg px-2 py-1.5 text-sm ${
-                    isActive ? "bg-blue-50 font-medium text-blue-700" : "hover:bg-slate-50"
-                  }`
-                }
+              />
+              <div
+                className="fixed z-[80] w-48 rounded-xl bg-white p-2 text-slate-800 shadow-xl"
+                style={{ top: flyout.top, left: flyout.left }}
               >
-                {link.label}
-              </NavLink>
-            ))}
-          </div>
-        </>
-      ) : null}
+                <p className="px-2 py-1 text-xs font-medium text-slate-400">{openGroup.label}</p>
+                {openGroup.children.map((link) => (
+                  <NavLink
+                    key={link.to}
+                    to={link.to}
+                    end
+                    onClick={() => setFlyout(null)}
+                    className={({ isActive }) =>
+                      `block rounded-lg px-2 py-1.5 text-sm ${
+                        isActive ? "bg-blue-50 font-medium text-blue-700" : "hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    {link.label}
+                  </NavLink>
+                ))}
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
     </aside>
   );
 }
