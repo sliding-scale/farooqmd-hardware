@@ -31,6 +31,47 @@ function deploymentUrl() {
 let online = false;
 let lastError = "";
 let syncing = false;
+let probing = false;
+
+function fetchWithTimeout(timeoutMs) {
+  return (input, init = {}) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return fetch(input, { ...init, signal });
+  };
+}
+
+async function reachConvex(url) {
+  try {
+    await fetchWithTimeout(2500)(url, { method: "GET" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function refreshOnline() {
+  if (probing) return;
+  probing = true;
+  try {
+    const url = deploymentUrl();
+    if (!url) {
+      online = false;
+      lastError = "Convex is not configured.";
+      return;
+    }
+    const connected = await reachConvex(url);
+    if (!connected) {
+      online = false;
+      lastError = "No internet connection.";
+      return;
+    }
+    if (lastError === "No internet connection.") lastError = "";
+    online = true;
+  } finally {
+    probing = false;
+  }
+}
 
 export function syncStatus() {
   const pending = db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status = 'pending'").get().count;
@@ -90,7 +131,13 @@ export async function syncOnce() {
       lastError = "Convex is not configured.";
       return;
     }
-    const client = new ConvexHttpClient(url);
+    const connected = await reachConvex(url);
+    if (!connected) {
+      online = false;
+      lastError = "No internet connection.";
+      return;
+    }
+    const client = new ConvexHttpClient(url, { fetch: fetchWithTimeout(8000) });
     const rows = db.prepare("SELECT * FROM outbox WHERE status = 'pending' ORDER BY id").all();
     for (const row of rows) {
       try {

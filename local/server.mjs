@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { ensureAdmin, login, logout, sessionUser } from "./auth.mjs";
 import { db } from "./db.mjs";
 import { keepUpload, mutate, query, storedFile } from "./engine.mjs";
-import { syncOnce, syncStatus } from "./sync.mjs";
+import { refreshOnline, syncOnce, syncStatus } from "./sync.mjs";
 
 function runMutation(name, args) {
   db.exec("BEGIN IMMEDIATE");
@@ -130,6 +130,10 @@ server.listen(port, "127.0.0.1", () => {
 });
 
 setInterval(() => {
+  void refreshOnline();
+}, 2000);
+setInterval(() => {
   void syncOnce();
 }, 4000);
+void refreshOnline();
 void syncOnce();
