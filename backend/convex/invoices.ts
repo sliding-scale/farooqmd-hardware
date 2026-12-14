@@ -269,6 +269,7 @@ export const ledger = query({
       });
     }
 
+    const incoming = payments.filter((payment) => payment.direction === "in" && payment.note !== "POS sale");
     const rows = [
       ...invoices.map((invoice) => {
         const lines = detail(linesFor(invoiceLines, invoice._id, "invoiceId"));
@@ -289,9 +290,7 @@ export const ledger = query({
           note: "",
         };
       }),
-      ...payments
-        .filter((payment) => payment.direction === "in")
-        .map((payment) => ({
+      ...incoming.map((payment) => ({
           id: payment._id as string,
           kind: "payment" as const,
           number: payment.number ?? "Payment",
@@ -332,12 +331,7 @@ export const ledger = query({
       summary: {
         invoiceCount: invoices.length,
         sales: Math.round(invoices.reduce((sum, invoice) => sum + invoice.total, 0) * 100) / 100,
-        payments:
-          Math.round(
-            payments
-              .filter((payment) => payment.direction === "in")
-              .reduce((sum, payment) => sum + payment.amount, 0) * 100,
-          ) / 100,
+        payments: Math.round(incoming.reduce((sum, payment) => sum + payment.amount, 0) * 100) / 100,
         returns: Math.round(returns.reduce((sum, row) => sum + row.total, 0) * 100) / 100,
         itemsSold: roundQty(itemsSold),
       },
@@ -469,17 +463,6 @@ export const create = mutation({
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
     if (source === "pos") {
       await ctx.db.patch(invoiceId, { total, status: "paid", amountPaid: total });
-      if (total > 0) {
-        await ctx.db.insert("payments", {
-          number: await nextNumber(ctx, "PMT"),
-          partyId: customer._id,
-          direction: "in",
-          amount: total,
-          date,
-          invoiceId,
-          note: "POS sale",
-        });
-      }
     } else {
       const paid = args.amountPaid === undefined ? 0 : money(args.amountPaid);
       if (paid - total > 0.001) throw new Error("Paid amount is more than this bill.");
