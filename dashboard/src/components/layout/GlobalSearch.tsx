@@ -1,8 +1,8 @@
-import { useQuery } from "convex/react";
+import { api, useQuery } from "../../lib/localApi";
+import { useAuth } from "../../lib/auth";
 import { FileText, Loader2, Search, Users, Package } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { partyTypeLabel, type PartyType } from "../../pages/parties/partyTypes";
@@ -33,6 +33,8 @@ type Lookup = {
 };
 
 export function GlobalSearch() {
+  const { user } = useAuth();
+  const showInvoices = user.role === "admin";
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState("");
@@ -77,9 +79,10 @@ export function GlobalSearch() {
   const term = value.trim();
   const waiting = term.length > 0 && (term !== debounced || results === undefined);
   const visible = open && term.length > 0;
+  const invoices = showInvoices ? (shown?.invoices ?? []) : [];
   const hasResults =
     shown !== null &&
-    (shown.parties.length > 0 || shown.products.length > 0 || shown.invoices.length > 0);
+    (shown.parties.length > 0 || shown.products.length > 0 || invoices.length > 0);
   const canLoadMore = shown?.hasMore ?? false;
 
   function openResult(path: string, state?: { partyId: Id<"parties"> }) {
@@ -89,14 +92,14 @@ export function GlobalSearch() {
   }
 
   return (
-    <div ref={rootRef} className="relative w-72">
+    <div ref={rootRef} className="relative w-full">
       <label className="relative block">
         <span className="sr-only">Search</span>
         <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
         <input
           type="search"
           value={value}
-          placeholder="Search products, invoices, parties"
+          placeholder={showInvoices ? "Search products, invoices, parties" : "Search products and parties"}
           onChange={(event) => {
             setValue(event.target.value);
             setOpen(true);
@@ -109,7 +112,7 @@ export function GlobalSearch() {
         />
       </label>
       {visible ? (
-        <div className="search-dropdown absolute top-[calc(100%+8px)] right-0 z-30 w-[22rem] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        <div className="search-dropdown absolute top-[calc(100%+8px)] right-0 left-0 z-30 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:left-auto sm:w-[22rem]">
           {waiting ? (
             <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
               <Loader2 className="size-3.5 animate-spin" />
@@ -168,7 +171,7 @@ export function GlobalSearch() {
                 ))}
               </ResultGroup>
               <ResultGroup title="Invoices" icon={<FileText className="size-3.5" />}>
-                {shown.invoices.map((invoice) => (
+                {invoices.map((invoice) => (
                   <button
                     key={invoice.id}
                     type="button"

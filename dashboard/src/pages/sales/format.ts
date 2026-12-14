@@ -34,11 +34,43 @@ export function millisToInput(value: number) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+function rawErrorText(caught: unknown) {
+  if (typeof caught === "string") return caught;
+  if (caught && typeof caught === "object" && "data" in caught) {
+    const data = (caught as { data?: unknown }).data;
+    if (typeof data === "string") return data;
+    if (data && typeof data === "object" && "message" in data) {
+      const message = (data as { message?: unknown }).message;
+      if (typeof message === "string") return message;
+    }
+  }
+  if (caught instanceof Error) return caught.message;
+  return "";
+}
+
 export function errorMessage(caught: unknown, fallback: string) {
-  if (!(caught instanceof Error)) return fallback;
-  const line =
-    caught.message.split("\n").find((part) => part.includes("Uncaught Error:")) ?? caught.message;
-  return line.replace(/^Uncaught Error:\s*/, "").trim() || fallback;
+  const raw = rawErrorText(caught).trim();
+  if (!raw) return fallback;
+  const lines = raw
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const uncaught = lines.find((line) => /Uncaught (?:Convex)?Error:/.test(line));
+  if (uncaught) {
+    const text = uncaught.replace(/^.*Uncaught (?:Convex)?Error:\s*/, "").trim();
+    if (text && !text.startsWith("at ")) return text;
+  }
+  const useful = lines.find(
+    (line) =>
+      !line.startsWith("[CONVEX") &&
+      !line.startsWith("at ") &&
+      !line.startsWith("Called by client") &&
+      line !== "Server Error",
+  );
+  if (!useful || /Request ID:/.test(useful)) return fallback;
+  const cleaned = useful.replace(/^\[CONVEX [^\]]+\](?: \[Request ID: [^\]]+\])?\s*/, "").trim();
+  if (!cleaned || cleaned === "Server Error" || cleaned.startsWith("at ")) return fallback;
+  return cleaned;
 }
 
 export function formatQty(value: number) {

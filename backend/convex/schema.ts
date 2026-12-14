@@ -1,5 +1,12 @@
 import { defineSchema, defineTable } from "convex/server";
-import { v } from "convex/values";
+import { v, type GenericValidator } from "convex/values";
+
+function doc<const Fields extends Record<string, GenericValidator>>(fields: Fields) {
+  return defineTable({
+    ...fields,
+    updatedAt: v.optional(v.number()),
+  });
+}
 
 const paymentStatus = v.union(
   v.literal("draft"),
@@ -9,12 +16,12 @@ const paymentStatus = v.union(
 );
 
 export default defineSchema({
-  shopSettings: defineTable({
+  shopSettings: doc({
     shopName: v.string(),
     currency: v.string(),
   }),
 
-  parties: defineTable({
+  parties: doc({
     code: v.string(),
     name: v.string(),
     type: v.union(
@@ -32,17 +39,17 @@ export default defineSchema({
     .index("by_type", ["type"])
     .index("by_code", ["code"]),
 
-  categories: defineTable({
+  categories: doc({
     name: v.string(),
     description: v.optional(v.string()),
   }),
-  brands: defineTable({
+  brands: doc({
     name: v.string(),
     description: v.optional(v.string()),
   }),
-  units: defineTable({ name: v.string() }),
+  units: doc({ name: v.string() }),
 
-  products: defineTable({
+  products: doc({
     sku: v.string(),
     name: v.string(),
     location: v.optional(v.string()),
@@ -61,13 +68,13 @@ export default defineSchema({
     .index("by_sku", ["sku"])
     .index("by_name", ["name"]),
 
-  accounts: defineTable({
+  accounts: doc({
     name: v.string(),
     type: v.union(v.literal("cash"), v.literal("bank")),
     openingBalance: v.number(),
   }),
 
-  invoices: defineTable({
+  invoices: doc({
     number: v.string(),
     customerId: v.id("parties"),
     date: v.number(),
@@ -88,7 +95,7 @@ export default defineSchema({
     .index("by_date", ["date"])
     .index("by_customer", ["customerId"]),
 
-  invoiceLines: defineTable({
+  invoiceLines: doc({
     invoiceId: v.id("invoices"),
     productId: v.id("products"),
     qty: v.number(),
@@ -99,7 +106,7 @@ export default defineSchema({
     discount: v.optional(v.number()),
   }).index("by_invoice", ["invoiceId"]),
 
-  purchases: defineTable({
+  purchases: doc({
     number: v.string(),
     vendorId: v.id("parties"),
     date: v.number(),
@@ -114,7 +121,7 @@ export default defineSchema({
     .index("by_date", ["date"])
     .index("by_vendor", ["vendorId"]),
 
-  purchaseLines: defineTable({
+  purchaseLines: doc({
     purchaseId: v.id("purchases"),
     productId: v.id("products"),
     qty: v.number(),
@@ -123,7 +130,7 @@ export default defineSchema({
     description: v.optional(v.string()),
   }).index("by_purchase", ["purchaseId"]),
 
-  payments: defineTable({
+  payments: doc({
     partyId: v.id("parties"),
     accountId: v.optional(v.id("accounts")),
     direction: v.union(v.literal("in"), v.literal("out")),
@@ -142,7 +149,7 @@ export default defineSchema({
     .index("by_party", ["partyId"])
     .index("by_date", ["date"]),
 
-  salesReturns: defineTable({
+  salesReturns: doc({
     number: v.string(),
     customerId: v.id("parties"),
     invoiceId: v.optional(v.id("invoices")),
@@ -154,7 +161,7 @@ export default defineSchema({
     notes: v.optional(v.string()),
   }).index("by_customer", ["customerId"]),
 
-  salesReturnLines: defineTable({
+  salesReturnLines: doc({
     salesReturnId: v.id("salesReturns"),
     productId: v.id("products"),
     qty: v.number(),
@@ -164,7 +171,7 @@ export default defineSchema({
     reason: v.optional(v.string()),
   }).index("by_return", ["salesReturnId"]),
 
-  purchaseReturns: defineTable({
+  purchaseReturns: doc({
     number: v.string(),
     vendorId: v.id("parties"),
     purchaseId: v.optional(v.id("purchases")),
@@ -176,7 +183,7 @@ export default defineSchema({
     notes: v.optional(v.string()),
   }).index("by_vendor", ["vendorId"]),
 
-  purchaseReturnLines: defineTable({
+  purchaseReturnLines: doc({
     purchaseReturnId: v.id("purchaseReturns"),
     productId: v.id("products"),
     qty: v.number(),
@@ -186,7 +193,7 @@ export default defineSchema({
     deduct: v.optional(v.boolean()),
   }).index("by_return", ["purchaseReturnId"]),
 
-  stockMovements: defineTable({
+  stockMovements: doc({
     productId: v.id("products"),
     date: v.number(),
     qtyDelta: v.number(),
@@ -202,7 +209,7 @@ export default defineSchema({
     note: v.optional(v.string()),
   }).index("by_product", ["productId"]),
 
-  stockAdjustments: defineTable({
+  stockAdjustments: doc({
     number: v.string(),
     date: v.number(),
     reason: v.union(
@@ -218,7 +225,7 @@ export default defineSchema({
     notes: v.optional(v.string()),
   }).index("by_date", ["date"]),
 
-  stockAdjustmentLines: defineTable({
+  stockAdjustmentLines: doc({
     adjustmentId: v.id("stockAdjustments"),
     productId: v.id("products"),
     direction: v.union(v.literal("in"), v.literal("out")),
@@ -228,11 +235,11 @@ export default defineSchema({
     .index("by_adjustment", ["adjustmentId"])
     .index("by_product", ["productId"]),
 
-  expenseCategories: defineTable({
+  expenseCategories: doc({
     name: v.string(),
   }),
 
-  expenses: defineTable({
+  expenses: doc({
     date: v.number(),
     categoryId: v.id("expenseCategories"),
     amount: v.number(),
@@ -243,4 +250,11 @@ export default defineSchema({
   })
     .index("by_date", ["date"])
     .index("by_category", ["categoryId"]),
+
+  users: doc({
+    name: v.string(),
+    email: v.string(),
+    passwordHash: v.string(),
+    role: v.union(v.literal("admin"), v.literal("worker")),
+  }).index("by_email", ["email"]),
 });

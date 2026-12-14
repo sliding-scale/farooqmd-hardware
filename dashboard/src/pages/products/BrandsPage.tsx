@@ -1,5 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
-import { api } from "../../../../backend/convex/_generated/api";
+import { api, useQuery, useMutation } from "../../lib/localApi";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { CatalogPage } from "./CatalogPage";
 

@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
+import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, lineAmount, millisToInput, todayInput } from "../sales/format";
@@ -62,6 +62,7 @@ export function PurchaseFormPage() {
   const createPurchase = useMutation(api.purchases.create);
   const updatePurchase = useMutation(api.purchases.update);
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -168,7 +169,7 @@ export function PurchaseFormPage() {
     try {
       if (purchaseId) await updatePurchase({ id: purchaseId, ...payload });
       else await createPurchase(payload);
-      navigate("/purchases");
+      navigate(user.role === "worker" ? "/dashboard" : "/purchases");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this purchase order."));
       setSaving(false);

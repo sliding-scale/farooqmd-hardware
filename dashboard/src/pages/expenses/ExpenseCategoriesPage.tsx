@@ -1,15 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
-
-function errorMessage(caught: unknown, fallback: string) {
-  if (!(caught instanceof Error)) return fallback;
-  const line =
-    caught.message.split("\n").find((part) => part.includes("Uncaught Error:")) ?? caught.message;
-  return line.replace(/^Uncaught Error:\s*/, "").trim() || fallback;
-}
+import { errorMessage } from "../sales/format";
 
 export function ExpenseCategoriesPage() {
   const categories = useQuery(api.expenseCategories.list);

@@ -1,7 +1,7 @@
-import { useMutation } from "convex/react";
+import { api, useMutation } from "../../lib/localApi";
 import { useEffect, useState, type FormEvent } from "react";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
+import { errorMessage } from "../sales/format";
 
 export type ProductDraft = {
   _id: Id<"products">;
@@ -86,7 +86,7 @@ export function ProductEditModal({
       });
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save this product.");
+      setError(errorMessage(caught, "Could not save this product."));
     } finally {
       setSaving(false);
     }

@@ -11,6 +11,7 @@
 import type * as adjustments from "../adjustments.js";
 import type * as brands from "../brands.js";
 import type * as categories from "../categories.js";
+import type * as dashboard from "../dashboard.js";
 import type * as expenseCategories from "../expenseCategories.js";
 import type * as expenses from "../expenses.js";
 import type * as health from "../health.js";
@@ -21,6 +22,8 @@ import type * as purchaseReturns from "../purchaseReturns.js";
 import type * as purchases from "../purchases.js";
 import type * as salesReturns from "../salesReturns.js";
 import type * as search from "../search.js";
+import type * as sync from "../sync.js";
+import type * as users from "../users.js";
 import type * as vendorPayments from "../vendorPayments.js";
 
 import type {
@@ -33,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   adjustments: typeof adjustments;
   brands: typeof brands;
   categories: typeof categories;
+  dashboard: typeof dashboard;
   expenseCategories: typeof expenseCategories;
   expenses: typeof expenses;
   health: typeof health;
@@ -43,6 +47,8 @@ declare const fullApi: ApiFromModules<{
   purchases: typeof purchases;
   salesReturns: typeof salesReturns;
   search: typeof search;
+  sync: typeof sync;
+  users: typeof users;
   vendorPayments: typeof vendorPayments;
 }>;
 

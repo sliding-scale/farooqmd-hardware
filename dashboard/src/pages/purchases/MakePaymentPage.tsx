@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "convex/react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
+import { useAuth } from "../../lib/auth";
 import { Search } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../../../../backend/convex/_generated/api";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, todayInput } from "../sales/format";
@@ -49,6 +49,7 @@ export function MakePaymentPage() {
   const open = useQuery(api.vendorPayments.openBills, vendorId ? { vendorId } : "skip");
   const record = useMutation(api.vendorPayments.record);
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -131,7 +132,7 @@ export function MakePaymentPage() {
         note: draft.note,
         lines,
       });
-      navigate("/purchases/transactions");
+      navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this payment."));
       setSaving(false);
