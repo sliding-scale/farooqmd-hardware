@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   Package,
+  Landmark,
   Receipt,
   Settings,
   ShoppingCart,
@@ -122,6 +123,11 @@ export const pages: Page[] = [
     description: "Groups for expenses, such as rent, wages, or electricity.",
   },
   {
+    path: "/finance",
+    title: "Finance",
+    description: "Bank accounts and cash in hand.",
+  },
+  {
     path: "/cash",
     title: "Cash & Bank",
     description: "Cash and bank balances.",
@@ -204,6 +210,7 @@ export const nav: NavItem[] = [
       { label: "Categories", to: "/expenses/categories" },
     ],
   },
+  { kind: "link", label: "Finance", to: "/finance", icon: Landmark },
   { kind: "link", label: "Administration", to: "/administration", icon: Settings },
 ];
 

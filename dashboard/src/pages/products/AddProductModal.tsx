@@ -1,5 +1,5 @@
-import { api, authHeader, useQuery, useMutation } from "../../lib/localApi";
-import { Image as ImageIcon, Pencil, Trash2, X } from "lucide-react";
+import { api, useQuery, useMutation } from "../../lib/localApi";
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
@@ -16,7 +16,6 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
   const brands = useQuery(api.brands.list);
   const nextCode = useQuery(api.products.suggestSku);
   const create = useMutation(api.products.create);
-  const generateUploadUrl = useMutation(api.products.generateUploadUrl);
   const [step, setStep] = useState<Step>("info");
   const [name, setName] = useState("");
   const [qty, setQty] = useState("0");
@@ -26,18 +25,8 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
   const [packSize, setPackSize] = useState("1");
   const [costPrice, setCostPrice] = useState("");
   const [salePrice, setSalePrice] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-
-  function chooseImage(next: File | null) {
-    setFile(next);
-    setPreview((current) => {
-      if (current) URL.revokeObjectURL(current);
-      return next ? URL.createObjectURL(next) : "";
-    });
-  }
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -86,18 +75,6 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     setSaving(true);
     setError("");
     try {
-      let imageId: Id<"_storage"> | undefined;
-      if (file) {
-        const uploadUrl = await generateUploadUrl();
-        const response = await fetch(uploadUrl, {
-          method: "POST",
-          headers: { "Content-Type": file.type || "application/octet-stream", ...authHeader() },
-          body: file,
-        });
-        if (!response.ok) throw new Error("Could not upload the image.");
-        const body = (await response.json()) as { storageId: Id<"_storage"> };
-        imageId = body.storageId;
-      }
       await create({
         name,
         categoryId: categoryId as Id<"categories">,
@@ -107,7 +84,6 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
         qty: Number(qty),
         costPrice: cost,
         salePrice: sale,
-        imageId,
       });
       onClose();
     } catch (caught) {
@@ -169,80 +145,43 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {step === "info" ? (
-          <div className="mt-5">
-            <div className="grid grid-cols-[minmax(0,1fr)_9.5rem] gap-4">
-            <div className="space-y-4">
+          <div className="mt-5 space-y-4">
+            <label className="block text-sm font-medium text-slate-800">
+              Name<span className="text-rose-500">*</span>
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Item name"
+                className={fieldClass}
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-4">
               <label className="block text-sm font-medium text-slate-800">
-                Name<span className="text-rose-500">*</span>
+                Product Code
                 <input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Item name"
+                  value={nextCode ?? ""}
+                  readOnly
+                  tabIndex={-1}
+                  placeholder="Assigning…"
+                  className={`${fieldClass} cursor-default bg-slate-50 text-slate-600`}
+                />
+                <span className="mt-1 block text-xs font-normal text-slate-400">
+                  Assigned automatically.
+                </span>
+              </label>
+              <label className="block text-sm font-medium text-slate-800">
+                Initial Qty<span className="text-rose-500">*</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={qty}
+                  onChange={(event) => setQty(event.target.value)}
                   className={fieldClass}
                 />
               </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm font-medium text-slate-800">
-                  Product Code
-                  <input
-                    value={nextCode ?? ""}
-                    readOnly
-                    tabIndex={-1}
-                    placeholder="Assigning…"
-                    className={`${fieldClass} cursor-default bg-slate-50 text-slate-600`}
-                  />
-                  <span className="mt-1 block text-xs font-normal text-slate-400">
-                    Assigned automatically.
-                  </span>
-                </label>
-                <label className="block text-sm font-medium text-slate-800">
-                  Initial Qty<span className="text-rose-500">*</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={qty}
-                    onChange={(event) => setQty(event.target.value)}
-                    className={fieldClass}
-                  />
-                </label>
-              </div>
             </div>
-            <div className="flex flex-col items-center rounded-xl border border-slate-200 px-3 py-3">
-              <div className="flex size-24 items-center justify-center overflow-hidden rounded-lg bg-slate-200 text-slate-500">
-                {preview ? (
-                  <img src={preview} alt="" className="size-full object-cover" />
-                ) : (
-                  <span className="flex flex-col items-center gap-1 text-xs">
-                    <ImageIcon className="size-6" />
-                    Image
-                  </span>
-                )}
-              </div>
-              <div className="mt-2 flex items-center gap-2 text-slate-500">
-                <label className="cursor-pointer rounded p-1 hover:bg-slate-100">
-                  <span className="sr-only">Choose image</span>
-                  <Pencil className="size-4" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(event) => chooseImage(event.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <span className="text-slate-300">|</span>
-                <button
-                  type="button"
-                  aria-label="Remove image"
-                  onClick={() => chooseImage(null)}
-                  className="rounded p-1 hover:bg-slate-100"
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
-            </div>
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-4">
             <label className="block text-sm font-medium text-slate-800">
               Category<span className="text-rose-500">*</span>
               <select

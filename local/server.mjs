@@ -1,8 +1,13 @@
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { extname, join } from "node:path";
 import { ensureAdmin, login, logout, sessionUser } from "./auth.mjs";
 import { db } from "./db.mjs";
+import { notify, openShopWindow } from "./desktop.mjs";
 import { keepUpload, mutate, query, storedFile } from "./engine.mjs";
-import { refreshOnline, syncOnce, syncStatus } from "./sync.mjs";
+import { dataDir, isPackaged, readyFile } from "./paths.mjs";
+import { files as packedFiles } from "./shop-assets.mjs";
+import { installFromCloud, refreshOnline, syncOnce, syncStatus } from "./sync.mjs";
 
 function runMutation(name, args) {
   db.exec("BEGIN IMMEDIATE");
@@ -20,7 +25,7 @@ function runMutation(name, args) {
   }
 }
 
-const port = 4180;
+const port = isPackaged() ? 47180 : 4180;
 
 function send(response, status, body) {
   response.writeHead(status, {
@@ -54,6 +59,24 @@ function requireUser(request, response) {
     return null;
   }
   return user;
+}
+
+function packedAsset(pathname) {
+  if (!isPackaged() || !packedFiles) return null;
+  const path = decodeURIComponent(pathname);
+  if (packedFiles[path]) return packedFiles[path];
+  if (path.endsWith("/") && packedFiles[`${path}index.html`]) return packedFiles[`${path}index.html`];
+  return null;
+}
+
+function sendAsset(response, asset) {
+  response.writeHead(200, { "content-type": asset.type, "cache-control": "no-cache" });
+  response.end(Buffer.from(asset.data, "base64"));
+}
+
+function logInstall(line) {
+  mkdirSync(dataDir(), { recursive: true });
+  appendFileSync(join(dataDir(), "install-sync.log"), `${new Date().toISOString()}  ${line}\n`);
 }
 
 const server = createServer(async (request, response) => {
@@ -113,9 +136,20 @@ const server = createServer(async (request, response) => {
         send(response, 403, { error: "Only the admin can manage users." });
         return;
       }
+      if (name.startsWith("finance:") && user.role !== "admin") {
+        send(response, 403, { error: "Only the admin can open finance." });
+        return;
+      }
       const value = url.pathname === "/query" ? query(name, payload.args ?? {}) : runMutation(name, payload.args ?? {});
       send(response, 200, { value });
       return;
+    }
+    if (request.method === "GET") {
+      const asset = packedAsset(url.pathname) || (extname(url.pathname) ? null : packedAsset("/index.html"));
+      if (asset) {
+        sendAsset(response, asset);
+        return;
+      }
     }
     send(response, 404, { error: "Not found." });
   } catch (caught) {
@@ -123,17 +157,64 @@ const server = createServer(async (request, response) => {
   }
 });
 
-ensureAdmin();
-
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Shop database listening on http://127.0.0.1:${port}`);
-});
-
-setInterval(() => {
+function runApp() {
+  if (isPackaged() && !existsSync(readyFile())) {
+    notify("Finish installation first. Run FarooqMD Hardware Setup again if the download did not finish.");
+    process.exit(1);
+  }
+  ensureAdmin();
+  server.on("error", (error) => {
+    if (error.code === "EADDRINUSE") {
+      if (isPackaged()) openShopWindow(port, { detached: true });
+      process.exit(0);
+    }
+    throw error;
+  });
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`Shop database listening on http://127.0.0.1:${port}`);
+    if (!isPackaged()) return;
+    const windowProcess = openShopWindow(port);
+    if (!windowProcess) {
+      server.close();
+      process.exit(1);
+    }
+    windowProcess.on("error", () => {
+      notify("Google Chrome could not open FarooqMD Hardware.");
+      server.close();
+      process.exit(1);
+    });
+    windowProcess.on("exit", () => {
+      server.close();
+      process.exit(0);
+    });
+  });
+  setInterval(() => {
+    void refreshOnline();
+  }, 2000);
+  setInterval(() => {
+    void syncOnce();
+  }, 4000);
   void refreshOnline();
-}, 2000);
-setInterval(() => {
   void syncOnce();
-}, 4000);
-void refreshOnline();
-void syncOnce();
+}
+
+async function runInstallSync() {
+  if (existsSync(readyFile())) {
+    logInstall("Shop data is already on this computer.");
+    process.exit(0);
+  }
+  try {
+    const counts = await installFromCloud();
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    writeFileSync(readyFile(), new Date().toISOString());
+    logInstall(`Ready. users=${counts.users} products=${counts.products} invoices=${counts.invoices}`);
+    db.close();
+    process.exit(0);
+  } catch (caught) {
+    logInstall(caught instanceof Error ? caught.message : "Could not download the shop data.");
+    process.exit(1);
+  }
+}
+
+if (process.argv.includes("--install-sync")) void runInstallSync();
+else runApp();

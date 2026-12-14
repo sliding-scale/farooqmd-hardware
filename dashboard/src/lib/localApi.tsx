@@ -3,7 +3,7 @@ import type { FunctionReference, FunctionReturnType, OptionalRestArgs } from "co
 import type { OptionalRestArgsOrSkip, ReactMutation } from "convex/react";
 import type { api as ConvexApi } from "../../../backend/convex/_generated/api";
 
-const base = import.meta.env.VITE_LOCAL_API || "http://127.0.0.1:4180";
+const base = import.meta.env.DEV ? import.meta.env.VITE_LOCAL_API || "http://127.0.0.1:4180" : "";
 const tokenKey = "shop-session";
 
 export const localBase = base;

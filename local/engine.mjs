@@ -3,6 +3,7 @@ import * as adjustments from "./engine/adjustments.mjs";
 import * as catalog from "./engine/catalog.mjs";
 import * as dashboard from "./engine/dashboard.mjs";
 import * as expenses from "./engine/expenses.mjs";
+import * as finance from "./engine/finance.mjs";
 import * as invoices from "./engine/invoices.mjs";
 import * as parties from "./engine/parties.mjs";
 import * as products from "./engine/products.mjs";
@@ -18,6 +19,7 @@ const features = [
   catalog,
   dashboard,
   expenses,
+  finance,
   invoices,
   parties,
   products,

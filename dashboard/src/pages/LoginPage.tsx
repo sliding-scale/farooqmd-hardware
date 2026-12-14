@@ -49,7 +49,7 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (user: SessionUser) => v
         onSubmit={(event) => void onSubmit(event)}
         className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl"
       >
-        <p className="text-sm font-semibold text-[#1e4bb8]">Hardware Shop</p>
+        <p className="text-sm font-semibold text-[#1e4bb8]">FarooqMD Hardware</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Sign in</h1>
         <p className="mt-1 text-sm text-slate-500">Use the email and password the admin gave you.</p>
         <label className="mt-5 block text-sm font-medium text-slate-800">

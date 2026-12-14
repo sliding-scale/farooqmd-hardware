@@ -294,7 +294,7 @@ export function InvoiceFormPage() {
         <article className="invoice-sheet rounded-2xl border border-slate-200 bg-white p-6 text-slate-800">
           <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
             <div>
-              <p className="text-lg font-semibold">Hardware Shop</p>
+              <p className="text-lg font-semibold">FarooqMD Hardware</p>
               <p className="text-sm capitalize text-slate-500">{sheet.priceList} invoice</p>
             </div>
             <div className="text-right text-sm">

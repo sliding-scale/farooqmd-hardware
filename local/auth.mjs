@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
+import bcrypt from "bcryptjs";
 import { all, db, enqueue, get, insert } from "./db.mjs";
-
-const require = createRequire(import.meta.url);
-const bcrypt = require("bcrypt");
 
 const sessionMs = 30 * 24 * 60 * 60 * 1000;
 const initialAdmin = {

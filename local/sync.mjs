@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
+import { ensureAdmin } from "./auth.mjs";
 import {
   abandonPending,
   applySnapshot,
@@ -16,11 +16,13 @@ import {
   tableOf,
   updatedAtOf,
 } from "./db.mjs";
+import { appRoot } from "./paths.mjs";
 
 function deploymentUrl() {
-  if (process.env.VITE_CONVEX_URL) return process.env.VITE_CONVEX_URL;
+  const configured = process.env.SHOP_CONVEX_URL || process.env.VITE_CONVEX_URL;
+  if (configured) return configured;
   try {
-    const text = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../dashboard/.env.local"), "utf8");
+    const text = readFileSync(join(appRoot(), "dashboard", ".env.local"), "utf8");
     const match = text.match(/^VITE_CONVEX_URL=(.+)$/m);
     return match?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
   } catch {
@@ -41,9 +43,9 @@ function fetchWithTimeout(timeoutMs) {
   };
 }
 
-async function reachConvex(url) {
+async function reachConvex(url, timeoutMs = 2500) {
   try {
-    await fetchWithTimeout(2500)(url, { method: "GET" });
+    await fetchWithTimeout(timeoutMs)(url, { method: "GET" });
     return true;
   } catch {
     return false;
@@ -119,6 +121,90 @@ function plainError(caught) {
   if (line) return line.replace(/^.*Uncaught Error:\s*/, "").trim();
   const useful = raw.split("\n").map((part) => part.trim()).find((part) => part && !part.startsWith("[CONVEX") && !part.startsWith("at "));
   return useful || "Could not sync.";
+}
+
+function convexClient(timeoutMs) {
+  const url = deploymentUrl();
+  if (!url) throw new Error("Convex is not configured.");
+  return new ConvexHttpClient(url, { fetch: fetchWithTimeout(timeoutMs) });
+}
+
+async function pushPending() {
+  const connected = await reachConvex(deploymentUrl(), 10000);
+  if (!connected) throw new Error("No internet connection.");
+  const client = convexClient(120000);
+  const rows = db.prepare("SELECT * FROM outbox WHERE status = 'pending' ORDER BY id").all();
+  for (const row of rows) {
+    try {
+      const current = db.prepare("SELECT status FROM outbox WHERE id = ?").get(row.id);
+      if (current?.status !== "pending") continue;
+      const args = await translate(JSON.parse(row.args), client);
+      if (JSON.stringify(args).includes("loc_")) continue;
+      const localUpdatedAt = updatedAtOf(row.local_id) || row.created_at || Date.now();
+      const remoteId = convexId(row.local_id);
+      const table = tableOf(row.local_id);
+      if (table && remoteId) {
+        const remoteUpdated = await client.query(anyApi.sync.revision, { table, id: remoteId });
+        if (typeof remoteUpdated === "number" && remoteUpdated > localUpdatedAt) {
+          abandonPending(row.local_id);
+          lastError = "";
+          continue;
+        }
+      }
+      const result = await client.mutation(functionRef(row.name), args);
+      if (row.local_id && typeof result === "string") rememberConvexId(row.local_id, result);
+      else clearDirty(row.local_id);
+      const stampedId = typeof result === "string" ? result : convexId(row.local_id);
+      const stampedTable = tableOf(row.local_id) ?? table;
+      if (stampedTable && stampedId) {
+        await client.mutation(anyApi.sync.stamp, {
+          table: stampedTable,
+          id: stampedId,
+          updatedAt: localUpdatedAt,
+        });
+      }
+      releaseProducts(JSON.parse(row.holds || "[]"));
+      db.prepare("UPDATE outbox SET status = 'done', error = NULL WHERE id = ?").run(row.id);
+      lastError = "";
+    } catch (caught) {
+      const message = plainError(caught);
+      lastError = message;
+      db.prepare("UPDATE outbox SET error = ? WHERE id = ?").run(message, row.id);
+    }
+  }
+  const pending = db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status = 'pending'").get().count;
+  if (pending > 0) throw new Error(lastError || "Could not upload the shop admin.");
+}
+
+export async function pullSnapshot() {
+  const url = deploymentUrl();
+  if (!url) throw new Error("Convex is not configured.");
+  const connected = await reachConvex(url, 10000);
+  if (!connected) throw new Error("No internet connection.");
+  const client = convexClient(120000);
+  try {
+    const snapshot = await client.query(anyApi.sync.snapshot, {});
+    applySnapshot(snapshot, true);
+    const products = await client.query(anyApi.products.list, {});
+    setImageUrls(products);
+    online = true;
+    lastError = "";
+  } catch (caught) {
+    online = false;
+    lastError = plainError(caught);
+    throw new Error(lastError);
+  }
+}
+
+export async function installFromCloud() {
+  await pullSnapshot();
+  ensureAdmin();
+  const pending = db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status = 'pending'").get().count;
+  if (pending > 0) await pushPending();
+  const count = (table) => db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
+  const users = count("users");
+  if (users === 0) throw new Error("The shop download did not include a user.");
+  return { users, products: count("products"), invoices: count("invoices") };
 }
 
 export async function syncOnce() {

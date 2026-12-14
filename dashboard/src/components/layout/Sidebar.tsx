@@ -101,7 +101,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           <Store className="size-4" />
         </span>
         {collapsed ? null : (
-          <p className="text-sm font-semibold tracking-tight">Hardware Shop</p>
+          <p className="text-sm font-semibold tracking-tight">FarooqMD Hardware</p>
         )}
       </div>
       <nav className={`sidebar-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>

@@ -8,6 +8,7 @@ import { PartiesPage } from "./pages/PartiesPage";
 import { ProductsPage } from "./pages/ProductsPage";
 import { ExpenseCategoriesPage } from "./pages/expenses/ExpenseCategoriesPage";
 import { ExpensesPage } from "./pages/expenses/ExpensesPage";
+import { FinancePage } from "./pages/finance/FinancePage";
 import { AdjustmentsPage } from "./pages/products/AdjustmentsPage";
 import { BrandsPage } from "./pages/products/BrandsPage";
 import { CategoriesPage } from "./pages/products/CategoriesPage";
@@ -63,6 +64,8 @@ export default function App() {
                 <ExpensesPage />
               ) : page.path === "/expenses/categories" ? (
                 <ExpenseCategoriesPage />
+              ) : page.path === "/finance" ? (
+                <FinancePage />
               ) : page.path === "/purchases" ? (
                 <PurchasesPage />
               ) : page.path === "/purchases/new" ? (
