@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -15,6 +16,16 @@ function cleanHash(passwordHash: string | undefined) {
   if (!passwordHash) return undefined;
   if (!/^\$2[aby]\$\d{2}\$/.test(passwordHash)) throw new Error("Password could not be saved.");
   return passwordHash;
+}
+
+function hashPassword(password: string | undefined, required: boolean) {
+  const value = String(password ?? "");
+  if (!value) {
+    if (required) throw new Error("Enter a password.");
+    return undefined;
+  }
+  if (value.length < 8) throw new Error("Password must be at least 8 characters.");
+  return bcrypt.hashSync(value, 10);
 }
 
 async function uniqueName(ctx: MutationCtx, name: string, exceptId?: Id<"users">) {
@@ -70,7 +81,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const name = await uniqueName(ctx, args.name);
     const email = await uniqueEmail(ctx, args.email);
-    const passwordHash = cleanHash(args.passwordHash);
+    const passwordHash = cleanHash(args.passwordHash) ?? hashPassword(args.password, true);
     if (!passwordHash) throw new Error("Enter a password.");
     const users = await ctx.db.query("users").collect();
     const hasAdmin = users.some((user) => user.role === "admin");
@@ -96,7 +107,8 @@ export const update = mutation({
     if (!user) throw new Error("That user is no longer on the list.");
     const name = await uniqueName(ctx, args.name, args.id);
     const email = await uniqueEmail(ctx, args.email, args.id);
-    const passwordHash = cleanHash(args.passwordHash) ?? user.passwordHash;
+    const passwordHash =
+      cleanHash(args.passwordHash) ?? hashPassword(args.password, false) ?? user.passwordHash;
     if (args.role === "worker" && user.role === "admin") {
       const users = await ctx.db.query("users").collect();
       const otherAdmin = users.some((row) => row._id !== args.id && row.role === "admin");

@@ -24,6 +24,9 @@ const tables = [
   "expenseCategories",
   "expenses",
   "users",
+  "bankAccounts",
+  "financeMoves",
+  "cashBooks",
 ] as const;
 
 const tableName = v.union(
@@ -49,6 +52,9 @@ const tableName = v.union(
   v.literal("expenseCategories"),
   v.literal("expenses"),
   v.literal("users"),
+  v.literal("bankAccounts"),
+  v.literal("financeMoves"),
+  v.literal("cashBooks"),
 );
 
 export const snapshot = query({

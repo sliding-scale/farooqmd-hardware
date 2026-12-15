@@ -257,4 +257,33 @@ export default defineSchema({
     passwordHash: v.string(),
     role: v.union(v.literal("admin"), v.literal("worker")),
   }).index("by_email", ["email"]),
+
+  bankAccounts: doc({
+    bankName: v.string(),
+    accountTitle: v.optional(v.string()),
+    accountNumber: v.optional(v.string()),
+    openingBalance: v.number(),
+    asOfDate: v.number(),
+  }),
+
+  financeMoves: doc({
+    date: v.number(),
+    kind: v.union(
+      v.literal("cash_adjust"),
+      v.literal("bank_adjust"),
+      v.literal("bank_to_cash"),
+      v.literal("cash_to_bank"),
+      v.literal("bank_to_bank"),
+    ),
+    direction: v.optional(v.union(v.literal("in"), v.literal("out"))),
+    amount: v.number(),
+    accountId: v.optional(v.id("bankAccounts")),
+    counterAccountId: v.optional(v.id("bankAccounts")),
+    description: v.optional(v.string()),
+  }).index("by_account", ["accountId"]),
+
+  cashBooks: doc({
+    openingAmount: v.number(),
+    asOfDate: v.number(),
+  }),
 });

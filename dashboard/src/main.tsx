@@ -7,7 +7,14 @@ import { AuthProvider } from "./lib/auth";
 import { cloudMode } from "./lib/localApi";
 import "./index.css";
 
-if (cloudMode) registerSW({ immediate: true });
+if (cloudMode) {
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_url, registration) {
+      void registration?.update();
+    },
+  });
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -18,12 +18,21 @@ export default defineConfig({
       manifest: false,
       includeAssets: ["favicon.ico", "favicon-32.png", "favicon.svg", "icon-192.png", "icon-512.png"],
       workbox: {
+        cacheId: "shop-pwa-password-hash",
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/(?:query|mutation|login|logout|me|status|upload|files)(?:\/|$)/],
         globPatterns: ["**/*.{js,css,html,ico,png,svg,json,webmanifest}"],
       },
     }),
   ],
+  resolve: {
+    alias: {
+      crypto: path.resolve(dashboardDir, "src/lib/emptyCrypto.ts"),
+    },
+  },
+  optimizeDeps: {
+    include: ["bcryptjs"],
+  },
   server: {
     port: 5173,
     fs: {
