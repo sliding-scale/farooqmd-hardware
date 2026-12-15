@@ -7,15 +7,12 @@ import { dateInputToMillis, errorMessage, formatQty, todayInput } from "./format
 import { paymentLabel, paymentMethods, type PaymentMethod } from "./options";
 
 type PriceList = "retail" | "wholesale";
-type DiscountMode = "pkr" | "percent";
 
 type CartLine = {
   productId: string;
   name: string;
   qty: number;
-  rate: number;
-  discount: string;
-  discountMode: DiscountMode;
+  price: string;
 };
 
 type Receipt = {
@@ -44,31 +41,22 @@ function amountOf(value: string) {
   return Number.isFinite(amount) ? amount : Number.NaN;
 }
 
-function lineGross(line: CartLine) {
-  return Math.round(line.qty * line.rate * 100) / 100;
+function lineRate(line: CartLine) {
+  const rate = amountOf(line.price);
+  return Number.isFinite(rate) ? rate : 0;
 }
 
-function lineDiscountAmount(line: CartLine) {
-  const entered = amountOf(line.discount);
-  if (!Number.isFinite(entered) || entered <= 0) return 0;
-  const gross = lineGross(line);
-  if (line.discountMode === "percent") return Math.round(gross * (entered / 100) * 100) / 100;
-  return entered;
-}
-
-function lineNet(line: CartLine) {
-  return Math.max(0, Math.round((lineGross(line) - lineDiscountAmount(line)) * 100) / 100);
+function lineAmount(line: CartLine) {
+  return Math.round(line.qty * lineRate(line) * 100) / 100;
 }
 
 function billOf(lines: CartLine[], otherCharges: string) {
-  const gross = Math.round(lines.reduce((sum, line) => sum + lineGross(line), 0) * 100) / 100;
-  const discountAmount = Math.round(lines.reduce((sum, line) => sum + lineDiscountAmount(line), 0) * 100) / 100;
-  const subtotal = Math.max(0, Math.round((gross - discountAmount) * 100) / 100);
+  const subtotal = Math.round(lines.reduce((sum, line) => sum + lineAmount(line), 0) * 100) / 100;
   const charges = amountOf(otherCharges);
   const safeCharges = Number.isFinite(charges) ? charges : 0;
   const total = Math.max(0, Math.round((subtotal + safeCharges) * 100) / 100);
   const quantity = lines.reduce((sum, line) => sum + line.qty, 0);
-  return { gross, subtotal, charges: safeCharges, discountAmount, total, quantity };
+  return { subtotal, charges: safeCharges, total, quantity };
 }
 
 function clockLabel(date: Date) {
@@ -146,7 +134,7 @@ export function PosPage() {
       current.map((line) => {
         const product = (products ?? []).find((item) => item._id === line.productId);
         if (!product) return line;
-        return { ...line, rate: next === "wholesale" ? product.costPrice : product.salePrice };
+        return { ...line, price: String(next === "wholesale" ? product.costPrice : product.salePrice) };
       }),
     );
   }
@@ -164,9 +152,9 @@ export function PosPage() {
     setLines((current) => {
       const found = current.find((line) => line.productId === product._id);
       if (!found) {
-        return [...current, { productId: product._id, name: product.name, qty: 1, rate, discount: "", discountMode: "pkr" }];
+        return [...current, { productId: product._id, name: product.name, qty: 1, price: String(rate) }];
       }
-      return current.map((line) => (line.productId === product._id ? { ...line, qty: line.qty + 1, rate } : line));
+      return current.map((line) => (line.productId === product._id ? { ...line, qty: line.qty + 1 } : line));
     });
   }
 
@@ -232,17 +220,9 @@ export function PosPage() {
       return;
     }
     for (const line of lines) {
-      const entered = amountOf(line.discount);
-      if (!Number.isFinite(entered) || entered < 0) {
-        setError(`${line.name} discount must be zero or more.`);
-        return;
-      }
-      if (line.discountMode === "percent" && entered > 100) {
-        setError(`${line.name} percent discount must be between 0 and 100.`);
-        return;
-      }
-      if (lineDiscountAmount(line) - lineGross(line) > 0.001) {
-        setError(`${line.name} discount is larger than the line.`);
+      const rate = amountOf(line.price);
+      if (!Number.isFinite(rate) || rate < 0) {
+        setError(`${line.name} price must be zero or more.`);
         return;
       }
     }
@@ -275,9 +255,9 @@ export function PosPage() {
         lines: lines.map((line) => ({
           productId: line.productId as Id<"products">,
           qty: line.qty,
-          rate: line.rate,
+          rate: lineRate(line),
           description: "",
-          discount: lineDiscountAmount(line),
+          discount: 0,
         })),
       });
       const savedNumber = suggested;
@@ -479,7 +459,18 @@ export function PosPage() {
                     <div className="flex items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-800">{line.name}</p>
-                        <p className="text-xs text-[#1e4bb8]">{formatMoney(line.rate)}</p>
+                        <input
+                          aria-label={`Price for ${line.name}`}
+                          inputMode="decimal"
+                          value={line.price}
+                          onChange={(event) => {
+                            const price = event.target.value;
+                            setLines((current) =>
+                              current.map((item) => (item.productId === line.productId ? { ...item, price } : item)),
+                            );
+                          }}
+                          className="mt-1 h-7 w-24 rounded-md border border-slate-200 bg-white px-2 text-right text-xs text-[#1e4bb8] outline-none focus:border-[#1e4bb8]"
+                        />
                       </div>
                       <div className="flex items-center gap-1">
                         <button
@@ -503,7 +494,7 @@ export function PosPage() {
                           <Plus className="size-3" />
                         </button>
                       </div>
-                      <p className="w-16 text-right text-sm font-semibold text-slate-800">{formatMoney(lineNet(line))}</p>
+                      <p className="w-16 text-right text-sm font-semibold text-slate-800">{formatMoney(lineAmount(line))}</p>
                       <button
                         type="button"
                         aria-label={`Remove ${line.name}`}
@@ -512,54 +503,6 @@ export function PosPage() {
                       >
                         <X className="size-3.5" />
                       </button>
-                    </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <span className="shrink-0 text-xs text-slate-500">Disc</span>
-                      <div className="inline-flex rounded-lg bg-white p-0.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLines((current) =>
-                              current.map((item) =>
-                                item.productId === line.productId ? { ...item, discountMode: "pkr" } : item,
-                              ),
-                            )
-                          }
-                          className={`rounded-md px-2 py-1 text-xs font-medium ${
-                            line.discountMode === "pkr" ? "bg-[#1e4bb8] text-white" : "text-slate-500"
-                          }`}
-                        >
-                          Rs
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLines((current) =>
-                              current.map((item) =>
-                                item.productId === line.productId ? { ...item, discountMode: "percent" } : item,
-                              ),
-                            )
-                          }
-                          className={`rounded-md px-2 py-1 text-xs font-medium ${
-                            line.discountMode === "percent" ? "bg-[#1e4bb8] text-white" : "text-slate-500"
-                          }`}
-                        >
-                          %
-                        </button>
-                      </div>
-                      <input
-                        aria-label={`Discount for ${line.name}`}
-                        inputMode="decimal"
-                        value={line.discount}
-                        onChange={(event) => {
-                          const discount = event.target.value;
-                          setLines((current) =>
-                            current.map((item) => (item.productId === line.productId ? { ...item, discount } : item)),
-                          );
-                        }}
-                        placeholder="0"
-                        className="h-8 w-20 rounded-lg border border-slate-200 bg-white px-2 text-right text-sm"
-                      />
                     </div>
                   </div>
                 ))}
@@ -694,19 +637,10 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
         <tbody>
           {receipt.lines.map((line) => (
             <tr key={line.productId} className="border-t border-slate-100">
-              <td className="py-2">
-                {line.name}
-                {lineDiscountAmount(line) > 0 ? (
-                  <span className="block text-xs text-slate-500">
-                    {line.discountMode === "percent"
-                      ? `${amountOf(line.discount)}% off`
-                      : `${formatMoney(lineDiscountAmount(line))} off`}
-                  </span>
-                ) : null}
-              </td>
+              <td className="py-2">{line.name}</td>
               <td className="py-2 text-right">{formatQty(line.qty)}</td>
-              <td className="py-2 text-right">{formatMoney(line.rate)}</td>
-              <td className="py-2 text-right font-medium">{formatMoney(lineNet(line))}</td>
+              <td className="py-2 text-right">{formatMoney(lineRate(line))}</td>
+              <td className="py-2 text-right font-medium">{formatMoney(lineAmount(line))}</td>
             </tr>
           ))}
         </tbody>
