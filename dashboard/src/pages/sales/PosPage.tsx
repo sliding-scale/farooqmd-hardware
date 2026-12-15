@@ -7,13 +7,12 @@ import { dateInputToMillis, errorMessage, formatQty, todayInput } from "./format
 import { paymentLabel, paymentMethods, type PaymentMethod } from "./options";
 
 type PriceList = "retail" | "wholesale";
-type DiscountMode = "pkr" | "percent";
 
 type CartLine = {
   productId: string;
   name: string;
   qty: number;
-  rate: number;
+  price: string;
 };
 
 type Receipt = {
@@ -25,8 +24,6 @@ type Receipt = {
   cashReceived: string;
   lines: CartLine[];
   otherCharges: string;
-  discount: string;
-  discountMode: DiscountMode;
 };
 
 const categoryColors = [
@@ -44,17 +41,22 @@ function amountOf(value: string) {
   return Number.isFinite(amount) ? amount : Number.NaN;
 }
 
-function billOf(lines: CartLine[], otherCharges: string, discount: string, discountMode: DiscountMode) {
-  const subtotal = lines.reduce((sum, line) => sum + Math.round(line.qty * line.rate * 100) / 100, 0);
+function lineRate(line: CartLine) {
+  const rate = amountOf(line.price);
+  return Number.isFinite(rate) ? rate : 0;
+}
+
+function lineAmount(line: CartLine) {
+  return Math.round(line.qty * lineRate(line) * 100) / 100;
+}
+
+function billOf(lines: CartLine[], otherCharges: string) {
+  const subtotal = Math.round(lines.reduce((sum, line) => sum + lineAmount(line), 0) * 100) / 100;
   const charges = amountOf(otherCharges);
-  const entered = amountOf(discount);
   const safeCharges = Number.isFinite(charges) ? charges : 0;
-  const safeDiscount = Number.isFinite(entered) ? entered : 0;
-  const discountAmount =
-    discountMode === "percent" ? Math.round(subtotal * (safeDiscount / 100) * 100) / 100 : safeDiscount;
-  const total = Math.max(0, Math.round((subtotal + safeCharges - discountAmount) * 100) / 100);
+  const total = Math.max(0, Math.round((subtotal + safeCharges) * 100) / 100);
   const quantity = lines.reduce((sum, line) => sum + line.qty, 0);
-  return { subtotal, charges: safeCharges, discountAmount, total, quantity };
+  return { subtotal, charges: safeCharges, total, quantity };
 }
 
 function clockLabel(date: Date) {
@@ -90,8 +92,6 @@ export function PosPage() {
   const [cashReceived, setCashReceived] = useState("");
   const [notes, setNotes] = useState("");
   const [otherCharges, setOtherCharges] = useState("");
-  const [discount, setDiscount] = useState("");
-  const [discountMode, setDiscountMode] = useState<DiscountMode>("pkr");
   const [lines, setLines] = useState<CartLine[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -114,7 +114,7 @@ export function PosPage() {
     .filter((product) => categoryId === "all" || product.categoryId === categoryId)
     .filter((product) => !needle || `${product.name} ${product.sku}`.toLowerCase().includes(needle))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const bill = billOf(lines, otherCharges, discount, discountMode);
+  const bill = billOf(lines, otherCharges);
   const received = amountOf(cashReceived);
   const change =
     cashReceived.trim() === "" || !Number.isFinite(received) ? 0 : Math.round((received - bill.total) * 100) / 100;
@@ -134,7 +134,7 @@ export function PosPage() {
       current.map((line) => {
         const product = (products ?? []).find((item) => item._id === line.productId);
         if (!product) return line;
-        return { ...line, rate: next === "wholesale" ? product.costPrice : product.salePrice };
+        return { ...line, price: String(next === "wholesale" ? product.costPrice : product.salePrice) };
       }),
     );
   }
@@ -151,8 +151,10 @@ export function PosPage() {
     const rate = priceOf(product);
     setLines((current) => {
       const found = current.find((line) => line.productId === product._id);
-      if (!found) return [...current, { productId: product._id, name: product.name, qty: 1, rate }];
-      return current.map((line) => (line.productId === product._id ? { ...line, qty: line.qty + 1, rate } : line));
+      if (!found) {
+        return [...current, { productId: product._id, name: product.name, qty: 1, price: String(rate) }];
+      }
+      return current.map((line) => (line.productId === product._id ? { ...line, qty: line.qty + 1 } : line));
     });
   }
 
@@ -173,7 +175,6 @@ export function PosPage() {
   function clearCart() {
     setLines([]);
     setOtherCharges("");
-    setDiscount("");
     setCashReceived("");
     setNotes("");
     setError("");
@@ -194,8 +195,6 @@ export function PosPage() {
       cashReceived,
       lines,
       otherCharges,
-      discount,
-      discountMode,
     };
   }
 
@@ -216,18 +215,16 @@ export function PosPage() {
       return;
     }
     const other = amountOf(otherCharges);
-    const off = amountOf(discount);
     if (!Number.isFinite(other) || other < 0) {
       setError("Other charges must be zero or more.");
       return;
     }
-    if (!Number.isFinite(off) || off < 0) {
-      setError("Discount must be zero or more.");
-      return;
-    }
-    if (discountMode === "percent" && off > 100) {
-      setError("Percent discount must be between 0 and 100.");
-      return;
+    for (const line of lines) {
+      const rate = amountOf(line.price);
+      if (!Number.isFinite(rate) || rate < 0) {
+        setError(`${line.name} price must be zero or more.`);
+        return;
+      }
     }
     const cash = cashReceived.trim() === "" ? undefined : Number(cashReceived);
     if (cash !== undefined && (!Number.isFinite(cash) || cash < 0)) {
@@ -250,15 +247,15 @@ export function PosPage() {
         paymentMethod,
         priceList,
         otherCharges: other,
-        discount: off,
-        discountMode,
+        discount: 0,
+        discountMode: "pkr",
         source: "pos",
         cashReceived: cash,
         notes,
         lines: lines.map((line) => ({
           productId: line.productId as Id<"products">,
           qty: line.qty,
-          rate: line.rate,
+          rate: lineRate(line),
           description: "",
           discount: 0,
         })),
@@ -458,44 +455,55 @@ export function PosPage() {
             ) : (
               <div className="space-y-2">
                 {lines.map((line) => (
-                  <div key={line.productId} className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-slate-800">{line.name}</p>
-                      <p className="text-xs text-[#1e4bb8]">{formatMoney(line.rate)}</p>
-                    </div>
-                    <div className="flex items-center gap-1">
+                  <div key={line.productId} className="rounded-xl bg-blue-50 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-slate-800">{line.name}</p>
+                        <input
+                          aria-label={`Price for ${line.name}`}
+                          inputMode="decimal"
+                          value={line.price}
+                          onChange={(event) => {
+                            const price = event.target.value;
+                            setLines((current) =>
+                              current.map((item) => (item.productId === line.productId ? { ...item, price } : item)),
+                            );
+                          }}
+                          className="mt-1 h-7 w-24 rounded-md border border-slate-200 bg-white px-2 text-right text-xs text-[#1e4bb8] outline-none focus:border-[#1e4bb8]"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${line.name}`}
+                          onClick={() => changeQty(line.productId, line.qty - 1)}
+                          className="inline-flex size-6 items-center justify-center rounded-md bg-white text-slate-600"
+                        >
+                          <Minus className="size-3" />
+                        </button>
+                        <span className="w-6 text-center text-sm">{formatQty(line.qty)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${line.name}`}
+                          onClick={() => {
+                            const product = (products ?? []).find((item) => item._id === line.productId);
+                            if (product) addProduct(product);
+                          }}
+                          className="inline-flex size-6 items-center justify-center rounded-md bg-white text-slate-600"
+                        >
+                          <Plus className="size-3" />
+                        </button>
+                      </div>
+                      <p className="w-16 text-right text-sm font-semibold text-slate-800">{formatMoney(lineAmount(line))}</p>
                       <button
                         type="button"
-                        aria-label={`Decrease ${line.name}`}
-                        onClick={() => changeQty(line.productId, line.qty - 1)}
-                        className="inline-flex size-6 items-center justify-center rounded-md bg-white text-slate-600"
+                        aria-label={`Remove ${line.name}`}
+                        onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))}
+                        className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 hover:bg-white hover:text-rose-600"
                       >
-                        <Minus className="size-3" />
-                      </button>
-                      <span className="w-6 text-center text-sm">{formatQty(line.qty)}</span>
-                      <button
-                        type="button"
-                        aria-label={`Increase ${line.name}`}
-                        onClick={() => {
-                          const product = (products ?? []).find((item) => item._id === line.productId);
-                          if (product) addProduct(product);
-                        }}
-                        className="inline-flex size-6 items-center justify-center rounded-md bg-white text-slate-600"
-                      >
-                        <Plus className="size-3" />
+                        <X className="size-3.5" />
                       </button>
                     </div>
-                    <p className="w-16 text-right text-sm font-semibold text-slate-800">
-                      {formatMoney(line.qty * line.rate)}
-                    </p>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${line.name}`}
-                      onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))}
-                      className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 hover:bg-white hover:text-rose-600"
-                    >
-                      <X className="size-3.5" />
-                    </button>
                   </div>
                 ))}
               </div>
@@ -512,35 +520,7 @@ export function PosPage() {
             className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
           />
 
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="shrink-0 text-slate-500">Disc</span>
-            <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
-              <button
-                type="button"
-                onClick={() => setDiscountMode("pkr")}
-                className={`rounded-md px-2 py-1 text-xs font-medium ${
-                  discountMode === "pkr" ? "bg-[#1e4bb8] text-white" : "text-slate-500"
-                }`}
-              >
-                Rs
-              </button>
-              <button
-                type="button"
-                onClick={() => setDiscountMode("percent")}
-                className={`rounded-md px-2 py-1 text-xs font-medium ${
-                  discountMode === "percent" ? "bg-[#1e4bb8] text-white" : "text-slate-500"
-                }`}
-              >
-                %
-              </button>
-            </div>
-            <input
-              aria-label="Discount"
-              inputMode="decimal"
-              value={discount}
-              onChange={(event) => setDiscount(event.target.value)}
-              className="h-9 w-16 rounded-lg border border-slate-200 px-2 text-right text-sm"
-            />
+          <div className="flex items-center gap-2 text-sm">
             <span className="shrink-0 text-slate-500">Other</span>
             <input
               aria-label="Other charges"
@@ -623,7 +603,7 @@ export function PosPage() {
 }
 
 function ReceiptSheet({ receipt }: { receipt: Receipt }) {
-  const bill = billOf(receipt.lines, receipt.otherCharges, receipt.discount, receipt.discountMode);
+  const bill = billOf(receipt.lines, receipt.otherCharges);
   const received = amountOf(receipt.cashReceived);
   const change =
     receipt.cashReceived.trim() === "" || !Number.isFinite(received)
@@ -659,8 +639,8 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
             <tr key={line.productId} className="border-t border-slate-100">
               <td className="py-2">{line.name}</td>
               <td className="py-2 text-right">{formatQty(line.qty)}</td>
-              <td className="py-2 text-right">{formatMoney(line.rate)}</td>
-              <td className="py-2 text-right font-medium">{formatMoney(line.qty * line.rate)}</td>
+              <td className="py-2 text-right">{formatMoney(lineRate(line))}</td>
+              <td className="py-2 text-right font-medium">{formatMoney(lineAmount(line))}</td>
             </tr>
           ))}
         </tbody>
@@ -673,12 +653,6 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
         <div className="flex justify-between">
           <dt>Other charges</dt>
           <dd>{formatMoney(bill.charges)}</dd>
-        </div>
-        <div className="flex justify-between">
-          <dt>Discount</dt>
-          <dd>
-            {receipt.discountMode === "percent" ? `${amountOf(receipt.discount) || 0}%` : formatMoney(bill.discountAmount)}
-          </dd>
         </div>
         <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-[#1e4bb8]">
           <dt>Total</dt>
