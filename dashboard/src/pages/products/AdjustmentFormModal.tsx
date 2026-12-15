@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useMutation } from "../../lib/localApi";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -214,7 +215,7 @@ export function AdjustmentFormModal({
               <span>Products</span>
               <span className="font-normal tracking-normal normal-case">Current stock is on hand now</span>
             </div>
-            <div className="overflow-x-auto">
+            <SlideTable>
               <table className="w-full min-w-[720px] text-sm">
                 <thead className="bg-slate-50 text-left text-xs text-slate-500">
                   <tr>
@@ -325,7 +326,7 @@ export function AdjustmentFormModal({
                   })}
                 </tbody>
               </table>
-            </div>
+            </SlideTable>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-2 text-sm">
               <button
                 type="button"

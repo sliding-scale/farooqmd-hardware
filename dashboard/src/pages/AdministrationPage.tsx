@@ -1,3 +1,4 @@
+import { SlideTable } from "../components/SlideTable";
 import { api, useMutation, useQuery } from "../lib/localApi";
 import { Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -214,7 +215,8 @@ export function AdministrationPage() {
       {banner ? <p className="mt-3 text-sm text-rose-600">{banner}</p> : null}
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <table className="w-full text-sm">
+        <SlideTable>
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="px-4 py-3 font-medium">Name</th>
@@ -287,6 +289,7 @@ export function AdministrationPage() {
             )}
           </tbody>
         </table>
+        </SlideTable>
       </div>
 
       {form ? (

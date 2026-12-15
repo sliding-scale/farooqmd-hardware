@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -173,7 +174,7 @@ export function NewPurchaseReturnPage() {
                 Add item
               </button>
             </div>
-            <div className="mt-3 overflow-x-auto">
+            <SlideTable className="mt-3">
               <table className="w-full min-w-[760px] text-sm">
                 <thead className="text-left text-xs text-slate-500">
                   <tr>
@@ -267,7 +268,7 @@ export function NewPurchaseReturnPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </SlideTable>
             <p className="mt-3 text-right text-sm text-slate-600">
               Total return amount: <span className="font-semibold text-slate-900">{formatMoney(returnAmount)}</span>
             </p>

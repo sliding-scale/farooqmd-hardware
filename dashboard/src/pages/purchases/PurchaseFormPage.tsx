@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
@@ -254,7 +255,7 @@ export function PurchaseFormPage() {
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="overflow-x-auto">
+            <SlideTable>
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="bg-slate-50 text-left text-xs text-slate-500">
                   <tr>
@@ -335,7 +336,7 @@ export function PurchaseFormPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </SlideTable>
             <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-3">
               <button
                 type="button"

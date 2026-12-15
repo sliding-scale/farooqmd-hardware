@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { BadgeCheck, CalendarClock, Plus, Search, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -195,7 +196,7 @@ export function TransactionsPage() {
       {actionError ? <p className="mt-4 text-sm text-rose-600">{actionError}</p> : null}
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
+        <SlideTable>
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -283,7 +284,7 @@ export function TransactionsPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
       </div>
 
       {pending ? (

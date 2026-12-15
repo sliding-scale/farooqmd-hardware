@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { useMutation } from "../../lib/localApi";
 import { ArrowDownLeft, ArrowUpRight, Landmark, Plus, SlidersHorizontal, Wallet } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -101,7 +102,7 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
+        <SlideTable>
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -155,7 +156,7 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
         {!loading && banks.length > pageSize ? (
           <Pager page={page} pageCount={pageCount} total={banks.length} pageSize={pageSize} onPage={setPage} />
         ) : null}

@@ -1,3 +1,4 @@
+import { SlideTable } from "../components/SlideTable";
 import { api, useQuery, useMutation } from "../lib/localApi";
 import { useAuth } from "../lib/auth";
 import { Box, Layers, Pencil, Search, Trash2, TrendingUp, Upload } from "lucide-react";
@@ -178,7 +179,7 @@ export function ProductsPage() {
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
+        <SlideTable>
           <table className="w-full min-w-[960px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -269,7 +270,7 @@ export function ProductsPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
       </div>
 
       {editing && categories && brands ? (
