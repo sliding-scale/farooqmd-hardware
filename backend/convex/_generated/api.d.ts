@@ -14,6 +14,7 @@ import type * as categories from "../categories.js";
 import type * as dashboard from "../dashboard.js";
 import type * as expenseCategories from "../expenseCategories.js";
 import type * as expenses from "../expenses.js";
+import type * as finance from "../finance.js";
 import type * as health from "../health.js";
 import type * as invoices from "../invoices.js";
 import type * as login from "../login.js";
@@ -40,6 +41,7 @@ declare const fullApi: ApiFromModules<{
   dashboard: typeof dashboard;
   expenseCategories: typeof expenseCategories;
   expenses: typeof expenses;
+  finance: typeof finance;
   health: typeof health;
   invoices: typeof invoices;
   login: typeof login;

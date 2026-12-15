@@ -222,6 +222,7 @@ const foreignKeys = {
   stockMovements: ["productId", "sourceId"],
   stockAdjustmentLines: ["adjustmentId", "productId"],
   expenses: ["categoryId"],
+  financeMoves: ["accountId", "counterAccountId"],
 };
 
 function localIdForConvex(convexId) {
