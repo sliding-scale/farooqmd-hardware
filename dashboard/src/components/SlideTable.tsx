@@ -47,7 +47,7 @@ export function SlideTable({ children, className = "" }: { children: ReactNode; 
   const sliding = canLeft || canRight;
 
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative w-full min-w-0 max-w-full ${className}`}>
       {sliding ? (
         <button
           type="button"
