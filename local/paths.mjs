@@ -1,4 +1,5 @@
 import { isSea } from "node:sea";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +20,9 @@ function sourceRoot() {
 
 export function appRoot() {
   if (process.env.SHOP_ROOT) return process.env.SHOP_ROOT;
+  if (isPackaged() && process.platform === "darwin") {
+    return join(homedir(), "Library", "Application Support", "FarooqMD Hardware");
+  }
   if (isPackaged()) return dirname(process.execPath);
   return sourceRoot();
 }

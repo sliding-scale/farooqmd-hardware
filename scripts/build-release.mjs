@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildMacInstaller } from "./build-mac.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const release = join(root, "release");
@@ -268,9 +269,18 @@ rmSync(trial, { recursive: true, force: true });
 
 console.log("Compiling the installer.");
 compileInstaller(exe);
+if (!installerOnly) {
+  await buildMacInstaller({
+    root,
+    release,
+    blobPath: join(release, "sea-prep.blob"),
+    inject,
+  });
+}
 rmSync(join(release, "app.cjs"), { force: true });
 rmSync(join(release, "sea-prep.blob"), { force: true });
 rmSync(join(release, "sea-config.json"), { force: true });
 rmSync(join(release, "hardware-shop.sed"), { force: true });
 rmSync(join(release, "payload"), { recursive: true, force: true });
 console.log(`Installer ready: ${join(release, "FarooqMD Hardware Setup.exe")}`);
+if (!installerOnly) console.log(`Mac installer ready: ${join(release, "FarooqMD Hardware Mac.zip")}`);

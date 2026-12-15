@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { localBase, setSessionToken } from "../lib/localApi";
+import { cloudMode, localBase, setCloudUser, setSessionToken } from "../lib/localApi";
 
 type SessionUser = {
   id: string;
@@ -19,6 +19,14 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (user: SessionUser) => v
     setSigningIn(true);
     setError("");
     try {
+      if (cloudMode) {
+        const { signIn } = await import("../lib/cloudClient");
+        const signedIn = (await signIn(email, password)) as SessionUser;
+        if (!signedIn?.id || !signedIn.email) throw new Error("That email or password is not correct.");
+        setCloudUser(signedIn);
+        onSignedIn(signedIn);
+        return;
+      }
       const response = await fetch(`${localBase}/login`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -37,7 +45,11 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (user: SessionUser) => v
     } catch (caught) {
       setSessionToken(null);
       const message = caught instanceof Error ? caught.message : "Could not sign in.";
-      setError(message === "Failed to fetch" ? "The shop database is not running on this computer." : message);
+      setError(
+        !cloudMode && message === "Failed to fetch"
+          ? "The shop database is not running on this computer."
+          : message,
+      );
     } finally {
       setSigningIn(false);
     }

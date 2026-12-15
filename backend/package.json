@@ -8,6 +8,7 @@
     "codegen": "convex codegen"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "convex": "^1.51.2"
   }
 }
