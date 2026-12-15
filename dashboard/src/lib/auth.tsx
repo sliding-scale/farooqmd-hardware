@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { localBase, sessionToken, setSessionToken } from "./localApi";
+import { cloudMode, cloudUser, localBase, sessionToken, setCloudUser, setSessionToken } from "./localApi";
 import { LoginPage } from "../pages/LoginPage";
 
 export type SessionUser = {
@@ -12,6 +12,7 @@ export type SessionUser = {
 const AuthContext = createContext<{ user: SessionUser; logout: () => Promise<void> } | null>(null);
 
 async function readSession(): Promise<SessionUser | null> {
+  if (cloudMode) return cloudUser();
   const token = sessionToken();
   if (!token) return null;
   const response = await fetch(`${localBase}/me`, {
@@ -60,6 +61,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function logout() {
+    if (cloudMode) {
+      setCloudUser(null);
+      setUser(null);
+      return;
+    }
     const token = sessionToken();
     setSessionToken(null);
     setUser(null);

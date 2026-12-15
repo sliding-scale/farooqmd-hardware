@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { appRoot } from "./paths.mjs";
 
@@ -44,15 +45,27 @@ export function setDefaultZoom(profile) {
 }
 
 function chromePath() {
-  const candidates = [
-    join(process.env.PROGRAMFILES || "", "Google", "Chrome", "Application", "chrome.exe"),
-    join(process.env["PROGRAMFILES(X86)"] || "", "Google", "Chrome", "Application", "chrome.exe"),
-    join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
-  ];
+  const candidates =
+    process.platform === "darwin"
+      ? [
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+          join(homedir(), "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+        ]
+      : [
+          join(process.env.PROGRAMFILES || "", "Google", "Chrome", "Application", "chrome.exe"),
+          join(process.env["PROGRAMFILES(X86)"] || "", "Google", "Chrome", "Application", "chrome.exe"),
+          join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
+        ];
   return candidates.find((path) => path && existsSync(path)) || "";
 }
 
 export function notify(message) {
+  if (process.platform === "darwin") {
+    spawnSync("osascript", ["-e", `display dialog ${JSON.stringify(message)} with title "FarooqMD Hardware" buttons {"OK"} default button 1`], {
+      stdio: "ignore",
+    });
+    return;
+  }
   const script = `
 $shell = New-Object -ComObject WScript.Shell
 $shell.Popup(@'

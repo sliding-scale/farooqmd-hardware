@@ -5,6 +5,17 @@ import type { api as ConvexApi } from "../../../backend/convex/_generated/api";
 
 const base = import.meta.env.DEV ? import.meta.env.VITE_LOCAL_API || "http://127.0.0.1:4180" : "";
 const tokenKey = "shop-session";
+const cloudUserKey = "shop-cloud-user";
+const convexUrl = import.meta.env.VITE_CONVEX_URL?.trim() ?? "";
+
+function shopComputer() {
+  if (typeof window === "undefined") return true;
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+// The hosted site uses Convex. Dev and the shop computer keep the local database.
+export const cloudMode = convexUrl.length > 0 && !shopComputer();
 
 export const localBase = base;
 
@@ -15,6 +26,30 @@ export function sessionToken() {
 export function setSessionToken(token: string | null) {
   if (token) localStorage.setItem(tokenKey, token);
   else localStorage.removeItem(tokenKey);
+}
+
+export type CloudUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: "admin" | "worker";
+};
+
+export function cloudUser(): CloudUser | null {
+  const raw = localStorage.getItem(cloudUserKey);
+  if (!raw) return null;
+  try {
+    const user = JSON.parse(raw) as CloudUser;
+    if (!user?.id || !user.name || !user.email || (user.role !== "admin" && user.role !== "worker")) return null;
+    return { id: user.id, name: user.name, email: user.email, role: user.role };
+  } catch {
+    return null;
+  }
+}
+
+export function setCloudUser(user: CloudUser | null) {
+  if (user) localStorage.setItem(cloudUserKey, JSON.stringify(user));
+  else localStorage.removeItem(cloudUserKey);
 }
 
 export function authHeader(): Record<string, string> {
@@ -90,7 +125,21 @@ function watchStatus(listener: () => void) {
 
 export function useLocalStatus() {
   const [, setTick] = useState(0);
-  useEffect(() => watchStatus(() => setTick((value) => value + 1)), []);
+  const [cloudOnline, setCloudOnline] = useState(false);
+  useEffect(() => {
+    if (!cloudMode) return watchStatus(() => setTick((value) => value + 1));
+    let stop = () => {};
+    let cancelled = false;
+    void import("./cloudClient").then(({ watchConnection }) => {
+      if (cancelled) return;
+      stop = watchConnection(setCloudOnline);
+    });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, []);
+  if (cloudMode) return { reachable: true, online: cloudOnline, pending: 0, error: "" };
   return status;
 }
 
@@ -122,6 +171,7 @@ export function useQuery<Query extends FunctionReference<"query">>(
   const [value, setValue] = useState<FunctionReturnType<Query> | undefined>(undefined);
 
   useEffect(() => {
+    if (cloudMode) return;
     if (skip) return;
     let cancelled = false;
     async function load() {
@@ -145,6 +195,23 @@ export function useQuery<Query extends FunctionReference<"query">>(
     };
   }, [name, key, skip]);
 
+  useEffect(() => {
+    if (!cloudMode || skip) return;
+    let cancelled = false;
+    let unsubscribe = () => {};
+    void import("./cloudClient").then(({ subscribeQuery }) => {
+      if (cancelled) return;
+      const subscription = subscribeQuery(name, (argsRef.current ?? {}) as Record<string, unknown>, (next) => {
+        if (!cancelled) setValue(next as FunctionReturnType<Query>);
+      });
+      unsubscribe = () => subscription();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [name, key, skip]);
+
   return skip ? undefined : value;
 }
 
@@ -154,6 +221,11 @@ export function useMutation<Mutation extends FunctionReference<"mutation">>(
   const name = (ref as unknown as FnRef).functionName;
   return useCallback(
     async (...args: OptionalRestArgs<Mutation>) => {
+      if (cloudMode) {
+        const { runMutation } = await import("./cloudClient");
+        const value = await runMutation(name, (args[0] ?? {}) as Record<string, unknown>);
+        return value as FunctionReturnType<Mutation>;
+      }
       const value = await post("/mutation", name, args[0]);
       window.dispatchEvent(new Event("shop-refresh"));
       return value as FunctionReturnType<Mutation>;

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalQuery, mutation, query } from "./_generated/server";
 
 const role = v.union(v.literal("admin"), v.literal("worker"));
 
@@ -118,5 +118,24 @@ export const remove = mutation({
       throw new Error("The admin stays on the list. Make someone else the admin first.");
     }
     await ctx.db.delete(args.id);
+  },
+});
+
+export const credentials = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const email = args.email.trim().toLowerCase();
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+    if (!user) return null;
+    return {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      passwordHash: user.passwordHash,
+    };
   },
 });
