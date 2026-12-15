@@ -459,18 +459,6 @@ export function PosPage() {
                     <div className="flex items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-800">{line.name}</p>
-                        <input
-                          aria-label={`Price for ${line.name}`}
-                          inputMode="decimal"
-                          value={line.price}
-                          onChange={(event) => {
-                            const price = event.target.value;
-                            setLines((current) =>
-                              current.map((item) => (item.productId === line.productId ? { ...item, price } : item)),
-                            );
-                          }}
-                          className="mt-1 h-7 w-24 rounded-md border border-slate-200 bg-white px-2 text-right text-xs text-[#1e4bb8] outline-none focus:border-[#1e4bb8]"
-                        />
                       </div>
                       <div className="flex items-center gap-1">
                         <button
@@ -494,7 +482,21 @@ export function PosPage() {
                           <Plus className="size-3" />
                         </button>
                       </div>
-                      <p className="w-16 text-right text-sm font-semibold text-slate-800">{formatMoney(lineAmount(line))}</p>
+                      <label className="flex h-7 w-[5.5rem] items-center rounded-md border border-slate-200 bg-white px-1.5">
+                        <span className="shrink-0 text-xs font-semibold text-slate-800">Rs.</span>
+                        <input
+                          aria-label={`Price for ${line.name}`}
+                          inputMode="decimal"
+                          value={line.price}
+                          onChange={(event) => {
+                            const price = event.target.value;
+                            setLines((current) =>
+                              current.map((item) => (item.productId === line.productId ? { ...item, price } : item)),
+                            );
+                          }}
+                          className="w-full bg-transparent text-right text-sm font-semibold text-slate-800 outline-none"
+                        />
+                      </label>
                       <button
                         type="button"
                         aria-label={`Remove ${line.name}`}
