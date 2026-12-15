@@ -1,5 +1,6 @@
 import { api, useMutation } from "../../lib/localApi";
 import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 
@@ -30,6 +31,7 @@ export function ProductEditModal({
   onClose: () => void;
 }) {
   const update = useMutation(api.products.update);
+  const navigate = useNavigate();
   const [name, setName] = useState(product.name);
   const [sku, setSku] = useState(product.sku);
   const [location, setLocation] = useState(product.location ?? "");
@@ -144,6 +146,16 @@ export function ProductEditModal({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate("/products/categories", { state: { add: true } });
+              }}
+              className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              Add Category
+            </button>
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Brand
@@ -159,6 +171,16 @@ export function ProductEditModal({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate("/products/brands", { state: { add: true } });
+              }}
+              className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              Add Brand
+            </button>
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Cost price

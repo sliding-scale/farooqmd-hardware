@@ -1,6 +1,7 @@
 import { api, useMutation } from "../../lib/localApi";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 import { paymentMethods, type PaymentMethod } from "./paymentMethods";
@@ -54,6 +55,7 @@ export function ExpenseFormModal({
 }) {
   const create = useMutation(api.expenses.create);
   const update = useMutation(api.expenses.update);
+  const navigate = useNavigate();
   const [date, setDate] = useState(expense ? millisToInput(expense.date) : todayInput());
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
@@ -156,6 +158,16 @@ export function ExpenseFormModal({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate("/expenses/categories");
+              }}
+              className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              Add Category
+            </button>
           </label>
           <label className="block text-sm font-medium text-slate-800">
             Amount

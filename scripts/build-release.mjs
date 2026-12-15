@@ -166,7 +166,7 @@ function compileInstaller(exePath) {
       "[Strings]",
       "InstallPrompt=This installs FarooqMD Hardware, then downloads the shop data.",
       "FinishMessage=FarooqMD Hardware is installed. Open the desktop shortcut and sign in.",
-      `TargetName=${setup}`,
+      `TargetName="${setup}"`,
       "FriendlyName=FarooqMD Hardware Setup",
       "AppLaunched=install.cmd",
       'FILE0="FarooqMDHardware.exe"',
