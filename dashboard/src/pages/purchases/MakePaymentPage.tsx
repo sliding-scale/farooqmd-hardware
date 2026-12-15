@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { useAuth } from "../../lib/auth";
 import { Search } from "lucide-react";
@@ -257,7 +258,7 @@ export function MakePaymentPage() {
           />
         </label>
 
-        <div className="mt-4 overflow-x-auto">
+        <SlideTable className="mt-4">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -325,7 +326,7 @@ export function MakePaymentPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
       </div>
 
       <div className="mt-4 flex flex-wrap items-end justify-between gap-4">

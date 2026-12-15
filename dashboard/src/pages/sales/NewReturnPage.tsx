@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
@@ -279,7 +280,7 @@ export function NewReturnPage() {
       </div>
 
       <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
+        <SlideTable>
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -373,7 +374,7 @@ export function NewReturnPage() {
               })}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
       </div>
 
       <div className="mt-5 flex justify-end">

@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { CalendarRange, Pencil, Search, Trash2, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -161,7 +162,7 @@ export function ExpensesPage() {
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
+        <SlideTable>
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -248,7 +249,7 @@ export function ExpensesPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
       </div>
 
       {adding && categories ? (

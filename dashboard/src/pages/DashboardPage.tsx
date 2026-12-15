@@ -1,3 +1,4 @@
+import { SlideTable } from "../components/SlideTable";
 import { api, useQuery } from "../lib/localApi";
 import { useAuth } from "../lib/auth";
 import {
@@ -232,7 +233,8 @@ export function DashboardPage() {
                   </li>
                 ))}
               </ul>
-              <div className="hidden overflow-x-auto md:block">
+              <div className="hidden md:block">
+                <SlideTable>
                 <table className="w-full min-w-[32rem] text-sm">
                   <thead>
                     <tr className="text-left text-xs text-slate-400">
@@ -264,6 +266,7 @@ export function DashboardPage() {
                     ))}
                   </tbody>
                 </table>
+                </SlideTable>
               </div>
             </>
           )}

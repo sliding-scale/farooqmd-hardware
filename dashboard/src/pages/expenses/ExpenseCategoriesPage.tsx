@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -92,7 +93,8 @@ export function ExpenseCategoriesPage() {
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <table className="w-full text-sm">
+        <SlideTable>
+        <table className="w-full min-w-[520px] text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="px-4 py-3 font-medium">Name</th>
@@ -146,6 +148,7 @@ export function ExpenseCategoriesPage() {
             )}
           </tbody>
         </table>
+        </SlideTable>
       </div>
 
       {form ? (

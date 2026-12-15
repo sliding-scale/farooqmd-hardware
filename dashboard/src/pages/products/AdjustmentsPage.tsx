@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Activity, Eye, Plus, RotateCcw, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -251,8 +252,8 @@ export function AdjustmentsPage() {
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <SlideTable>
+          <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Adj #</th>
@@ -342,7 +343,7 @@ export function AdjustmentsPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-500">
           <p>
             Showing {fromRecord}–{toRecord} of {rows.length}

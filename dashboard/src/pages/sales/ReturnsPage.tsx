@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -90,7 +91,7 @@ export function ReturnsPage() {
       {actionError && !pending ? <p className="mt-4 text-sm text-rose-600">{actionError}</p> : null}
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="overflow-x-auto">
+        <SlideTable>
           <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
@@ -146,7 +147,7 @@ export function ReturnsPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SlideTable>
       </div>
 
       {viewing ? (

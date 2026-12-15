@@ -1,3 +1,4 @@
+import { SlideTable } from "../../components/SlideTable";
 import { formatDate } from "../sales/format";
 import { formatSignedRs } from "./format";
 import type { LedgerRow, LedgerType } from "./financeApi";
@@ -31,8 +32,9 @@ export function LedgerTable({
   bare?: boolean;
 }) {
   return (
-    <div className={bare ? "overflow-x-auto" : "overflow-hidden rounded-xl border border-slate-200"}>
-      <table className="w-full text-sm">
+    <div className={bare ? "" : "overflow-hidden rounded-xl border border-slate-200"}>
+      <SlideTable>
+      <table className="w-full min-w-[560px] text-sm">
         <thead className="bg-slate-50 text-left text-xs text-slate-500">
           <tr>
             <th className="px-4 py-3 font-medium">Date</th>
@@ -66,6 +68,7 @@ export function LedgerTable({
           )}
         </tbody>
       </table>
+      </SlideTable>
     </div>
   );
 }
