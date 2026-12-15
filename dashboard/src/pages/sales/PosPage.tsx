@@ -275,16 +275,16 @@ export function PosPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 gap-5 bg-slate-100 py-5 pr-8 pl-5">
-      <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white pr-1 pl-3">
+    <div className="flex min-h-full flex-col gap-4 bg-slate-100 p-3 lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden lg:gap-5 lg:py-5 lg:pr-8 lg:pl-5">
+      <section className="flex min-h-[18rem] min-w-0 flex-1 flex-col lg:min-h-0">
+        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white py-1 pr-1 pl-3">
           <Search className="size-4 shrink-0 text-slate-400" />
           <input
             aria-label="Search products"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search or scan barcode..."
-            className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+            className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
           />
           <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5">
             <button
@@ -375,13 +375,13 @@ export function PosPage() {
         </div>
       </section>
 
-      <aside className="flex w-[32rem] shrink-0 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+      <aside className="flex w-full shrink-0 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm lg:h-full lg:w-[32rem]">
         <div className="flex items-center justify-between bg-[#1e4bb8] px-4 py-2.5 text-sm text-white">
           <span>{clock.day}</span>
           <span>{clock.time}</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="grid grid-cols-2 gap-2 p-3 pb-0">
+          <div className="grid grid-cols-1 gap-2 p-3 pb-0 sm:grid-cols-2">
             <label className="relative block">
               <UserRound className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
               <select
@@ -399,7 +399,7 @@ export function PosPage() {
                   setCustomerId(value);
                   setBillingAddress(party?.address ?? "");
                 }}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-sm text-slate-700"
+                className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-sm text-slate-700"
               >
                 <option value="walk-in">Walk-in customer</option>
                 {customers.map((party) => (
@@ -414,7 +414,7 @@ export function PosPage() {
               value={billingAddress}
               onChange={(event) => setBillingAddress(event.target.value)}
               placeholder="Billing address"
-              className="h-10 rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+              className="h-10 w-full min-w-0 rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
             />
             <label className="relative block">
               <Banknote className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
@@ -422,7 +422,7 @@ export function PosPage() {
                 aria-label="Payment method"
                 value={paymentMethod}
                 onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-sm text-slate-700"
+                className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-sm text-slate-700"
               >
                 {paymentMethods.map((method) => (
                   <option key={method.value} value={method.value}>
@@ -437,7 +437,7 @@ export function PosPage() {
               value={cashReceived}
               onChange={(event) => setCashReceived(event.target.value)}
               placeholder="Cash received"
-              className="h-10 rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+              className="h-10 w-full min-w-0 rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
             />
           </div>
 
@@ -448,9 +448,9 @@ export function PosPage() {
             </span>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
+          <div className="min-h-40 flex-1 overflow-auto px-3 py-3">
             {lines.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-slate-300">
+              <div className="flex min-h-40 flex-col items-center justify-center py-6 text-slate-300 lg:h-full lg:py-0">
                 <ShoppingCart className="size-10" />
                 <p className="mt-2 text-sm font-medium text-slate-400">Empty</p>
                 <p className="text-xs text-slate-400">Click products to add</p>
@@ -513,7 +513,7 @@ export function PosPage() {
           />
 
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-slate-500">Disc</span>
+            <span className="shrink-0 text-slate-500">Disc</span>
             <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
               <button
                 type="button"
@@ -541,13 +541,13 @@ export function PosPage() {
               onChange={(event) => setDiscount(event.target.value)}
               className="h-9 w-16 rounded-lg border border-slate-200 px-2 text-right text-sm"
             />
-            <span className="text-slate-500">Other</span>
+            <span className="shrink-0 text-slate-500">Other</span>
             <input
               aria-label="Other charges"
               inputMode="decimal"
               value={otherCharges}
               onChange={(event) => setOtherCharges(event.target.value)}
-              className="h-9 w-20 flex-1 rounded-lg border border-slate-200 px-2 text-right text-sm"
+              className="h-9 min-w-16 flex-1 rounded-lg border border-slate-200 px-2 text-right text-sm"
             />
           </div>
 
@@ -563,29 +563,29 @@ export function PosPage() {
           </div>
           {error ? <p className="text-sm text-rose-600">{error}</p> : null}
           {notice ? <p className="text-sm text-[#1e4bb8]">{notice}</p> : null}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
               disabled={saving}
               onClick={() => void saveSale(true)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e4bb8] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#183f9a] disabled:opacity-60"
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl bg-[#1e4bb8] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#183f9a] disabled:opacity-60"
             >
-              <Printer className="size-4" />
+              <Printer className="size-4 shrink-0" />
               {saving ? "Saving..." : "Save & Print"}
             </button>
             <button
               type="button"
               disabled={saving}
               onClick={() => void saveSale(false)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#3b6ee8] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#2f5ed4] disabled:opacity-60"
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl bg-[#3b6ee8] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#2f5ed4] disabled:opacity-60"
             >
-              <Save className="size-4" />
+              <Save className="size-4 shrink-0" />
               Save
             </button>
             <button
               type="button"
               onClick={clearCart}
-              className="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#f5a524] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#e09618]"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#f5a524] px-3 py-2.5 text-sm font-medium text-white hover:bg-[#e09618] sm:col-span-2"
             >
               <Trash2 className="size-4" />
               Clear cart
