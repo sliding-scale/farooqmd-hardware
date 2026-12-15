@@ -1,6 +1,7 @@
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 
@@ -16,8 +17,11 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
   const brands = useQuery(api.brands.list);
   const nextCode = useQuery(api.products.suggestSku);
   const create = useMutation(api.products.create);
+  const navigate = useNavigate();
   const [step, setStep] = useState<Step>("info");
   const [name, setName] = useState("");
+  const [sku, setSku] = useState("");
+  const [skuTouched, setSkuTouched] = useState(false);
   const [qty, setQty] = useState("0");
   const [categoryId, setCategoryId] = useState("");
   const [brandId, setBrandId] = useState("");
@@ -36,8 +40,23 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, saving]);
 
+  useEffect(() => {
+    if (nextCode && !skuTouched) setSku(nextCode);
+  }, [nextCode, skuTouched]);
+
+  function openCategories() {
+    onClose();
+    navigate("/products/categories", { state: { add: true } });
+  }
+
+  function openBrands() {
+    onClose();
+    navigate("/products/brands", { state: { add: true } });
+  }
+
   const infoReady =
     name.trim().length > 0 &&
+    sku.trim().length > 0 &&
     categoryId.length > 0 &&
     Number.isFinite(Number(qty)) &&
     Number(qty) >= 0 &&
@@ -47,6 +66,10 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
   function goToPricing() {
     if (!name.trim()) {
       setError("Enter a name.");
+      return;
+    }
+    if (!sku.trim()) {
+      setError("Enter a product code.");
       return;
     }
     if (!categoryId) {
@@ -77,6 +100,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     try {
       await create({
         name,
+        sku: sku.trim(),
         categoryId: categoryId as Id<"categories">,
         brandId: brandId ? (brandId as Id<"brands">) : undefined,
         unit: unit || undefined,
@@ -157,17 +181,16 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
             </label>
             <div className="grid grid-cols-2 gap-4">
               <label className="block text-sm font-medium text-slate-800">
-                Product Code
+                Product Code<span className="text-rose-500">*</span>
                 <input
-                  value={nextCode ?? ""}
-                  readOnly
-                  tabIndex={-1}
-                  placeholder="Assigning…"
-                  className={`${fieldClass} cursor-default bg-slate-50 text-slate-600`}
+                  value={sku}
+                  onChange={(event) => {
+                    setSkuTouched(true);
+                    setSku(event.target.value);
+                  }}
+                  placeholder="Product code"
+                  className={fieldClass}
                 />
-                <span className="mt-1 block text-xs font-normal text-slate-400">
-                  Assigned automatically.
-                </span>
               </label>
               <label className="block text-sm font-medium text-slate-800">
                 Initial Qty<span className="text-rose-500">*</span>
@@ -196,6 +219,13 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={openCategories}
+                className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+              >
+                Add Category
+              </button>
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Brand
@@ -211,6 +241,13 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={openBrands}
+                className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+              >
+                Add Brand
+              </button>
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Unit of Measure

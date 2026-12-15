@@ -1,6 +1,7 @@
 import { SlideTable } from "../../components/SlideTable";
 import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { errorMessage } from "../sales/format";
 
 type CatalogItem = {
@@ -24,7 +25,15 @@ export function CatalogPage({
   onSave: (item: { id?: string; name: string; description: string }) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const [form, setForm] = useState<CatalogItem | "new" | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const openNew = Boolean((location.state as { add?: boolean } | null)?.add);
+  const [form, setForm] = useState<CatalogItem | "new" | null>(openNew ? "new" : null);
+
+  useEffect(() => {
+    if (!openNew) return;
+    setForm("new");
+  }, [openNew]);
   const [pendingDelete, setPendingDelete] = useState<CatalogItem | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -126,7 +135,10 @@ export function CatalogPage({
           key={form === "new" ? "new" : form._id}
           noun={noun}
           item={form === "new" ? null : form}
-          onClose={() => setForm(null)}
+          onClose={() => {
+            setForm(null);
+            if (openNew) navigate(location.pathname, { replace: true, state: null });
+          }}
           onSave={onSave}
         />
       ) : null}

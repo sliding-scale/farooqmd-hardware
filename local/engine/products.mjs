@@ -39,7 +39,11 @@ export const mutations = {
     const productName = args.name?.trim();
     if (!productName) throw new Error("Enter a name.");
     if (!Number.isFinite(Number(args.packSize)) || Number(args.packSize) <= 0) throw new Error("Pack size must be more than zero.");
-    const sku = suggestSku();
+    const entered = String(args.sku ?? "").trim();
+    const sku = entered || suggestSku();
+    if (all("products").some((row) => row.sku.toLowerCase() === sku.toLowerCase())) {
+      throw new Error("Another product already uses this SKU.");
+    }
     const qty = quantity(args.qty, "Initial quantity");
     const costPrice = money(args.costPrice, "Cost price");
     const salePrice = money(args.salePrice, "Sell price");
@@ -69,7 +73,7 @@ export const mutations = {
         note: "Opening stock",
       }, { dirty: 0 });
     }
-    enqueue("products:create", args, id, qty > 0 ? [id] : []);
+    enqueue("products:create", { ...args, sku }, id, qty > 0 ? [id] : []);
     return id;
   },
   "products:update"(args) {

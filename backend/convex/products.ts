@@ -95,6 +95,7 @@ export const suggestSku = query({
 export const create = mutation({
   args: {
     name: v.string(),
+    sku: v.optional(v.string()),
     categoryId: v.id("categories"),
     brandId: v.optional(v.id("brands")),
     unit: v.optional(v.string()),
@@ -110,7 +111,8 @@ export const create = mutation({
     if (!Number.isFinite(args.packSize) || args.packSize <= 0) {
       throw new Error("Pack size must be more than zero.");
     }
-    const sku = await nextSku(ctx);
+    const enteredSku = args.sku?.trim();
+    const sku = enteredSku ? await assertSku(ctx, enteredSku) : await nextSku(ctx);
     const qty = quantity(args.qty, "Initial quantity");
     const costPrice = money(args.costPrice, "Cost price");
     const salePrice = money(args.salePrice, "Sell price");
