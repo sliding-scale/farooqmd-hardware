@@ -12,6 +12,17 @@ import { Modal } from "./Modal";
 
 const pageSize = 8;
 
+const emptyUnassigned: BankAccount = {
+  id: "unassigned",
+  bankName: "Unassigned bank deposits",
+  accountTitle: "",
+  accountNumber: "",
+  openingBalance: 0,
+  asOfDate: 0,
+  currentBalance: 0,
+  transactions: [],
+};
+
 export function BankAccountsTab({ overview }: { overview: FinanceOverview | undefined }) {
   const removeBank = useMutation(financeApi.removeBank);
   const [dialog, setDialog] = useState<
@@ -29,6 +40,12 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
   const [page, setPage] = useState(1);
 
   const banks = overview?.banks ?? [];
+  const unassigned = overview?.unassignedBank ?? null;
+  // Transfers can use unassigned bank money; with no accounts at all it is the only place cash can go.
+  const movable: BankAccount[] = [
+    ...banks,
+    ...(unassigned ? [unassigned] : banks.length === 0 ? [emptyUnassigned] : []),
+  ];
   const pageCount = Math.max(1, Math.ceil(banks.length / pageSize));
   const visible = banks.slice((page - 1) * pageSize, page * pageSize);
   const loading = overview === undefined;
@@ -52,7 +69,9 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
   }
 
   const liveAccount =
-    dialog?.kind === "transactions" ? banks.find((bank) => bank.id === dialog.account.id) ?? dialog.account : null;
+    dialog?.kind === "transactions"
+      ? ([...banks, ...(unassigned ? [unassigned] : [])].find((bank) => bank.id === dialog.account.id) ?? dialog.account)
+      : null;
 
   return (
     <div>
@@ -121,14 +140,29 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
                     Loading bank accounts...
                   </td>
                 </tr>
-              ) : banks.length === 0 ? (
+              ) : banks.length === 0 && !unassigned ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
                     No bank accounts yet.
                   </td>
                 </tr>
               ) : (
-                visible.map((account) => (
+                [...visible, ...(unassigned && page === pageCount ? [unassigned] : [])].map((account) =>
+                  account.id === "unassigned" ? (
+                    <tr key={account.id} className="border-t border-slate-100 bg-amber-50/40">
+                      <td className="px-4 py-3 font-medium text-slate-800">{account.bankName}</td>
+                      <td className="px-4 py-3 text-slate-600">—</td>
+                      <td className="px-4 py-3 text-slate-600">—</td>
+                      <td className="px-4 py-3 text-slate-700">{formatRs(account.openingBalance)}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-900">{formatRs(account.currentBalance)}</td>
+                      <td className="px-4 py-3">
+                        <RowMenu
+                          label="Actions for unassigned bank deposits"
+                          items={[{ label: "Transactions", onClick: () => setDialog({ kind: "transactions", account }) }]}
+                        />
+                      </td>
+                    </tr>
+                  ) : (
                   <tr key={account.id} className="border-t border-slate-100">
                     <td className="px-4 py-3 font-medium text-slate-800">{account.bankName}</td>
                     <td className="px-4 py-3 text-slate-600">{account.accountTitle || "—"}</td>
@@ -152,7 +186,8 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
                       />
                     </td>
                   </tr>
-                ))
+                  ),
+                )
               )}
             </tbody>
           </table>
@@ -195,9 +230,9 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
         <TransactionsModal account={liveAccount} onClose={() => setDialog(null)} />
       ) : null}
       {dialog?.kind === "bank_to_cash" || dialog?.kind === "cash_to_bank" || dialog?.kind === "bank_to_bank" ? (
-        <TransferModal kind={dialog.kind} banks={banks} onClose={() => setDialog(null)} />
+        <TransferModal kind={dialog.kind} banks={movable} onClose={() => setDialog(null)} />
       ) : null}
-      {dialog?.kind === "adjust" ? <AdjustBankModal banks={banks} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "adjust" ? <AdjustBankModal banks={movable} onClose={() => setDialog(null)} /> : null}
     </div>
   );
 }
@@ -412,7 +447,9 @@ function TransactionsModal({ account, onClose }: { account: BankAccount; onClose
       <div className="mt-4">
         <LedgerTable rows={rows} empty="No transactions for this date range." />
       </div>
-      <p className="mt-3 text-xs text-slate-400">Opening balance {formatRs(account.openingBalance)} as of {formatDate(account.asOfDate)}</p>
+      {account.id === "unassigned" ? null : (
+        <p className="mt-3 text-xs text-slate-400">Opening balance {formatRs(account.openingBalance)} as of {formatDate(account.asOfDate)}</p>
+      )}
     </Modal>
   );
 }

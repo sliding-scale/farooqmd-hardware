@@ -9,6 +9,7 @@
  */
 
 import type * as adjustments from "../adjustments.js";
+import type * as bankKeys from "../bankKeys.js";
 import type * as brands from "../brands.js";
 import type * as categories from "../categories.js";
 import type * as dashboard from "../dashboard.js";
@@ -36,6 +37,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   adjustments: typeof adjustments;
+  bankKeys: typeof bankKeys;
   brands: typeof brands;
   categories: typeof categories;
   dashboard: typeof dashboard;

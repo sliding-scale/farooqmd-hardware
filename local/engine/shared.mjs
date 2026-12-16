@@ -69,3 +69,31 @@ export function uniqueName(table, name, exceptId, message) {
   if (taken) throw new Error(message);
   return trimmed;
 }
+
+// Bank accounts live on this computer only, so invoices name the account they paid into with this text key.
+export function bankKey(account) {
+  return [account.bankName, account.accountTitle, account.accountNumber]
+    .map((part) => String(part ?? "").trim().toLowerCase())
+    .join("|");
+}
+
+export function bankOptions() {
+  return all("bankAccounts")
+    .sort((a, b) => b._creationTime - a._creationTime)
+    .map((account) => ({
+      key: bankKey(account),
+      bankName: account.bankName,
+      accountTitle: account.accountTitle ?? "",
+      accountNumber: account.accountNumber ?? "",
+    }));
+}
+
+// Cash sales have no bank. A named account is kept if it still exists; otherwise the newest account is used.
+export function resolveBankAccount(paymentMethod, requested, fallback) {
+  if (!paymentMethod || paymentMethod === "cash") return undefined;
+  const options = bankOptions();
+  for (const key of [requested, fallback]) {
+    if (key && options.some((option) => option.key === key)) return key;
+  }
+  return options[0]?.key;
+}

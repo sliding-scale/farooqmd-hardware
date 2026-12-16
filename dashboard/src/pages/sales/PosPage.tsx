@@ -1,10 +1,18 @@
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { Banknote, Minus, Plus, Printer, Save, Search, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, todayInput } from "./format";
-import { paymentLabel, paymentMethods, type PaymentMethod } from "./options";
+import {
+  bankOptionLabel,
+  paymentLabel,
+  paymentMethods,
+  priceListLabel,
+  type BankOption,
+  type PaymentMethod,
+} from "./options";
 
 type PriceList = "retail" | "wholesale";
 
@@ -17,14 +25,36 @@ type CartLine = {
 
 type Receipt = {
   number: string;
+  printedAt: number;
   priceList: PriceList;
   customerName: string;
   billingAddress: string;
-  paymentMethod: PaymentMethod;
+  paymentLabel: string;
   cashReceived: string;
   lines: CartLine[];
   otherCharges: string;
+  notes: string;
 };
+
+const accountPrefix = "acct:";
+
+// Sizes the printed page to the receipt so roll printers don't feed a full sheet.
+function fitPrintPageToReceipt() {
+  const sheet = document.querySelector<HTMLElement>(".receipt-sheet");
+  const heightMm = sheet ? Math.ceil((sheet.scrollHeight * 25.4) / 96) + 6 : 200;
+  let style = document.getElementById("receipt-page-size");
+  if (!style) {
+    style = document.createElement("style");
+    style.id = "receipt-page-size";
+    document.head.appendChild(style);
+  }
+  style.textContent = `@page receipt { size: 80mm ${heightMm}mm; margin: 0; }`;
+}
+
+function printReceiptNow() {
+  fitPrintPageToReceipt();
+  window.print();
+}
 
 const categoryColors = [
   "bg-blue-100 text-blue-800",
@@ -80,6 +110,7 @@ export function PosPage() {
   const categories = useQuery(api.categories.list);
   const parties = useQuery(api.parties.list);
   const suggested = useQuery(api.invoices.suggestNumber);
+  const bankAccounts = useQuery(api.invoices.bankOptions);
   const createInvoice = useMutation(api.invoices.create);
   const [now, setNow] = useState(() => new Date());
   const [query, setQuery] = useState("");
@@ -88,7 +119,7 @@ export function PosPage() {
   const [walkIn, setWalkIn] = useState(true);
   const [customerId, setCustomerId] = useState("");
   const [billingAddress, setBillingAddress] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [paymentChoice, setPaymentChoice] = useState("cash");
   const [cashReceived, setCashReceived] = useState("");
   const [notes, setNotes] = useState("");
   const [otherCharges, setOtherCharges] = useState("");
@@ -122,6 +153,10 @@ export function PosPage() {
     ? "Walk-in customer"
     : (customers.find((party) => party._id === customerId)?.name ?? "Customer");
   const clock = clockLabel(now);
+  const chosenKey = paymentChoice.startsWith(accountPrefix) ? paymentChoice.slice(accountPrefix.length) : undefined;
+  const chosenAccount = chosenKey ? (bankAccounts ?? []).find((option: BankOption) => option.key === chosenKey) : undefined;
+  const paymentMethod: PaymentMethod = chosenKey ? "bank" : (paymentChoice as PaymentMethod);
+  const chosenPaymentLabel = chosenAccount ? bankOptionLabel(chosenAccount) : paymentLabel(paymentMethod);
   const loading = products === undefined || categories === undefined;
 
   function priceOf(product: { salePrice: number; costPrice: number }) {
@@ -188,19 +223,21 @@ export function PosPage() {
     }
     return {
       number: suggested ?? "Receipt",
+      printedAt: Date.now(),
       priceList,
       customerName,
       billingAddress,
-      paymentMethod,
+      paymentLabel: chosenPaymentLabel,
       cashReceived,
       lines,
       otherCharges,
+      notes,
     };
   }
 
   function printReceipt(next: Receipt) {
     setReceipt(next);
-    window.setTimeout(() => window.print(), 80);
+    window.setTimeout(printReceiptNow, 80);
   }
 
   async function saveSale(printAfter: boolean) {
@@ -231,10 +268,6 @@ export function PosPage() {
       setError("Cash received must be zero or more.");
       return;
     }
-    if (paymentMethod === "cash" && cash !== undefined && cash + 0.001 < bill.total) {
-      setError("Cash received is less than the total.");
-      return;
-    }
     setSaving(true);
     setError("");
     try {
@@ -245,6 +278,7 @@ export function PosPage() {
         date: dateInputToMillis(todayInput()),
         billingAddress,
         paymentMethod,
+        bankAccount: chosenKey,
         priceList,
         otherCharges: other,
         discount: 0,
@@ -261,8 +295,9 @@ export function PosPage() {
         })),
       });
       const savedNumber = suggested;
+      const owed = cash === undefined ? 0 : Math.round((bill.total - cash) * 100) / 100;
       clearCart();
-      setNotice(`Saved ${savedNumber}`);
+      setNotice(owed > 0 ? `Saved ${savedNumber} as unpaid (${formatMoney(owed)} due)` : `Saved ${savedNumber}`);
       if (printAfter) printReceipt({ ...snapshot, number: savedNumber });
       setSaving(false);
     } catch (caught) {
@@ -280,7 +315,7 @@ export function PosPage() {
             aria-label="Search products"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search or scan barcode..."
+            placeholder="Search Products"
             className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
           />
           <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5">
@@ -417,8 +452,8 @@ export function PosPage() {
               <Banknote className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
               <select
                 aria-label="Payment method"
-                value={paymentMethod}
-                onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
+                value={paymentChoice}
+                onChange={(event) => setPaymentChoice(event.target.value)}
                 className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-sm text-slate-700"
               >
                 {paymentMethods.map((method) => (
@@ -426,6 +461,15 @@ export function PosPage() {
                     {method.label}
                   </option>
                 ))}
+                {(bankAccounts ?? []).length > 0 ? (
+                  <optgroup label="Bank accounts">
+                    {(bankAccounts ?? []).map((option: BankOption) => (
+                      <option key={option.key} value={`${accountPrefix}${option.key}`}>
+                        {bankOptionLabel(option)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
             </label>
             <input
@@ -439,9 +483,9 @@ export function PosPage() {
           </div>
 
           <div className="flex items-center justify-between px-3 pt-3 text-sm">
-            <span className="text-slate-500">Change due</span>
+            <span className="text-slate-500">{change < 0 ? "Balance due (unpaid)" : "Change due"}</span>
             <span className={`font-semibold ${change < 0 ? "text-rose-600" : "text-[#1e4bb8]"}`}>
-              {formatMoney(change)}
+              {formatMoney(Math.abs(change))}
             </span>
           </div>
 
@@ -577,29 +621,32 @@ export function PosPage() {
         </div>
       </aside>
 
-      {receipt ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-slate-900/40 p-4">
-          <div className="w-full max-w-lg">
-            <div className="mb-3 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReceipt(null)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-lg bg-[#1e4bb8] px-3 py-1.5 text-sm font-medium text-white"
-              >
-                Print
-              </button>
-            </div>
-            <ReceiptSheet receipt={receipt} />
-          </div>
-        </div>
-      ) : null}
+      {receipt
+        ? createPortal(
+            <div className="receipt-print-root fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-slate-900/40 p-4">
+              <div className="w-[80mm] max-w-full">
+                <div className="receipt-actions mb-3 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReceipt(null)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={printReceiptNow}
+                    className="rounded-lg bg-[#1e4bb8] px-3 py-1.5 text-sm font-medium text-white"
+                  >
+                    Print
+                  </button>
+                </div>
+                <ReceiptSheet receipt={receipt} />
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -611,62 +658,83 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
     receipt.cashReceived.trim() === "" || !Number.isFinite(received)
       ? null
       : Math.round((received - bill.total) * 100) / 100;
+  const printed = new Date(receipt.printedAt);
+  const rule = <div className="my-2 border-t border-dashed border-slate-400" />;
   return (
-    <article className="invoice-sheet rounded-2xl bg-white p-6 text-slate-800 shadow-xl">
-      <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <p className="text-lg font-semibold">FarooqMD Hardware</p>
-          <p className="text-sm capitalize text-slate-500">{receipt.priceList} receipt</p>
-        </div>
-        <div className="text-right text-sm">
-          <p className="font-semibold">{receipt.number}</p>
-          <p>{paymentLabel(receipt.paymentMethod)}</p>
-        </div>
+    <article className="receipt-sheet mx-auto w-[72mm] bg-white px-3 py-4 font-mono text-[11px] leading-snug text-black shadow-xl">
+      <div className="text-center">
+        <p className="text-sm font-bold uppercase tracking-wide">FarooqMD Hardware</p>
+        <p>Sales Receipt</p>
       </div>
-      <div className="mt-4 text-sm">
-        <p className="font-medium">{receipt.customerName}</p>
-        <p className="text-slate-500">{receipt.billingAddress || "No billing address"}</p>
+      {rule}
+      <div className="space-y-0.5">
+        <Row label="Receipt" value={receipt.number} />
+        <Row
+          label="Date"
+          value={`${printed.toLocaleDateString("en-GB")} ${printed.toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`}
+        />
+        <Row label="Customer" value={receipt.customerName} />
+        {receipt.billingAddress ? <p className="break-words">{receipt.billingAddress}</p> : null}
+        <Row label="Sale type" value={priceListLabel(receipt.priceList)} />
+        <Row label="Payment" value={receipt.paymentLabel} />
       </div>
-      <table className="mt-4 w-full text-sm">
-        <thead className="text-left text-xs text-slate-500">
-          <tr>
-            <th className="py-2 font-medium">Product</th>
-            <th className="py-2 text-right font-medium">Qty</th>
-            <th className="py-2 text-right font-medium">Rate</th>
-            <th className="py-2 text-right font-medium">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {receipt.lines.map((line) => (
-            <tr key={line.productId} className="border-t border-slate-100">
-              <td className="py-2">{line.name}</td>
-              <td className="py-2 text-right">{formatQty(line.qty)}</td>
-              <td className="py-2 text-right">{formatMoney(lineRate(line))}</td>
-              <td className="py-2 text-right font-medium">{formatMoney(lineAmount(line))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <dl className="mt-4 space-y-1 text-sm">
-        <div className="flex justify-between">
-          <dt>Subtotal</dt>
-          <dd>{formatMoney(bill.subtotal)}</dd>
-        </div>
-        <div className="flex justify-between">
-          <dt>Other charges</dt>
-          <dd>{formatMoney(bill.charges)}</dd>
-        </div>
-        <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-[#1e4bb8]">
-          <dt>Total</dt>
-          <dd>{formatMoney(bill.total)}</dd>
+      {rule}
+      <div className="space-y-1.5">
+        {receipt.lines.map((line) => (
+          <div key={line.productId}>
+            <p className="break-words">{line.name}</p>
+            <div className="flex justify-between gap-2">
+              <span>
+                {formatQty(line.qty)} x {formatMoney(lineRate(line))}
+              </span>
+              <span>{formatMoney(lineAmount(line))}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      {rule}
+      <div className="space-y-0.5">
+        <Row label={`Subtotal (${formatQty(bill.quantity)})`} value={formatMoney(bill.subtotal)} />
+        {bill.charges !== 0 ? <Row label="Other charges" value={formatMoney(bill.charges)} /> : null}
+        <div className="flex justify-between gap-2 pt-1 text-[13px] font-bold">
+          <span>TOTAL</span>
+          <span>{formatMoney(bill.total)}</span>
         </div>
         {change !== null ? (
-          <div className="flex justify-between">
-            <dt>Change</dt>
-            <dd>{formatMoney(change)}</dd>
-          </div>
+          <>
+            <Row label="Paid" value={formatMoney(received)} />
+            {change < 0 ? (
+              <div className="flex justify-between gap-2 font-bold">
+                <span>Balance due</span>
+                <span>{formatMoney(-change)}</span>
+              </div>
+            ) : (
+              <Row label="Change" value={formatMoney(change)} />
+            )}
+          </>
         ) : null}
-      </dl>
+      </div>
+      {receipt.notes.trim() ? (
+        <>
+          {rule}
+          <p className="break-words">{receipt.notes.trim()}</p>
+        </>
+      ) : null}
+      {rule}
+      <p className="text-center">Thank you for your purchase!</p>
+      <p className="text-center">Please keep this receipt.</p>
     </article>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <span className="shrink-0">{label}</span>
+      <span className="min-w-0 break-words text-right">{value}</span>
+    </div>
   );
 }

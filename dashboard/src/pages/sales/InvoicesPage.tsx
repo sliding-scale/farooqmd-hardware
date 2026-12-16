@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "./format";
-import { refundLabel } from "./options";
+import { priceListLabel, refundLabel } from "./options";
 import { RowMenu } from "./RowMenu";
 
 type KindFilter = "all" | "invoice" | "payment" | "return";
@@ -239,6 +239,15 @@ export function InvoicesPage() {
                       >
                         {row.kind === "invoice" && row.source === "pos" ? "POS" : typeLabel[row.kind]}
                       </span>
+                      {row.kind === "invoice" ? (
+                        <span
+                          className={`ml-1 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                            row.priceList === "wholesale" ? "bg-amber-50 text-amber-700" : "bg-sky-50 text-sky-700"
+                          }`}
+                        >
+                          {priceListLabel(row.priceList)}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-slate-700">{row.customerName}</td>
                     <td className="px-4 py-3 text-slate-600">{row.items}</td>
@@ -250,13 +259,17 @@ export function InvoicesPage() {
                         <span className="text-slate-400">—</span>
                       ) : (
                         <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                          className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
                             row.status === "paid"
                               ? "bg-emerald-50 text-emerald-700"
                               : "bg-rose-50 text-rose-700"
                           }`}
                         >
-                          {row.status === "paid" ? "Paid" : "Unpaid"}
+                          {row.status === "paid"
+                            ? "Paid"
+                            : row.kind === "invoice" && row.due > 0
+                              ? `Unpaid · ${formatMoney(row.due)}`
+                              : "Unpaid"}
                         </span>
                       )}
                     </td>
@@ -308,7 +321,9 @@ export function InvoicesPage() {
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">{viewing.number}</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  {typeLabel[viewing.kind]} · {formatDate(viewing.date)} · {viewing.customerName}
+                  {typeLabel[viewing.kind]}
+                  {viewing.kind === "invoice" ? ` · ${priceListLabel(viewing.priceList)}` : ""} ·{" "}
+                  {formatDate(viewing.date)} · {viewing.customerName}
                 </p>
               </div>
               <button

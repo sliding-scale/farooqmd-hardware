@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { bankKey } from "./bankKeys";
 
 type LedgerType = "Sale" | "Payment In" | "Payment Out";
 
@@ -14,6 +15,23 @@ type LedgerRow = {
 };
 
 const direction = v.union(v.literal("in"), v.literal("out"));
+const UNASSIGNED = "unassigned" as const;
+const accountRef = v.union(v.id("bankAccounts"), v.literal(UNASSIGNED));
+type AccountRef = Id<"bankAccounts"> | typeof UNASSIGNED;
+
+// Bank or transfer money that is not in a named account. It can be moved like any bank account.
+const unassignedAccount = {
+  _id: UNASSIGNED,
+  bankName: "Unassigned bank deposits",
+  accountTitle: "",
+  accountNumber: "",
+  openingBalance: 0,
+  asOfDate: 0,
+};
+
+type AnyAccount = Pick<Doc<"bankAccounts">, "bankName" | "accountTitle" | "accountNumber" | "openingBalance" | "asOfDate"> & {
+  _id: AccountRef;
+};
 const transferKind = v.union(
   v.literal("bank_to_cash"),
   v.literal("cash_to_bank"),
@@ -84,12 +102,13 @@ function sortEntries(rows: LedgerRow[]) {
   return rows.sort((a, b) => b.date - a.date || String(b.id).localeCompare(String(a.id)));
 }
 
-function bankById(accounts: Doc<"bankAccounts">[], id: Id<"bankAccounts"> | undefined) {
+function bankById(accounts: Doc<"bankAccounts">[], id: AccountRef | undefined): AnyAccount | undefined {
   if (!id) return undefined;
+  if (id === UNASSIGNED) return unassignedAccount;
   return accounts.find((account) => account._id === id);
 }
 
-function moveTouchesBank(account: Doc<"bankAccounts">, move: Doc<"financeMoves">) {
+function moveTouchesBank(account: AnyAccount, move: Doc<"financeMoves">) {
   if (move.kind === "bank_adjust" || move.kind === "bank_to_cash" || move.kind === "cash_to_bank") {
     return move.accountId === account._id;
   }
@@ -97,7 +116,7 @@ function moveTouchesBank(account: Doc<"bankAccounts">, move: Doc<"financeMoves">
   return false;
 }
 
-function bankMoveEntry(account: Doc<"bankAccounts">, move: Doc<"financeMoves">, accounts: Doc<"bankAccounts">[]) {
+function bankMoveEntry(account: AnyAccount, move: Doc<"financeMoves">, accounts: Doc<"bankAccounts">[]) {
   if (!moveTouchesBank(account, move) || !onOrAfter(move.date, account.asOfDate)) return null;
   if (move.kind === "bank_adjust") {
     const incoming = move.direction !== "out";
@@ -189,6 +208,40 @@ function bankPaymentEntries(
   return rows;
 }
 
+function paidIntoBank(invoice: Doc<"invoices"> | undefined): invoice is Doc<"invoices"> {
+  return Boolean(invoice?.paymentMethod) && invoice?.paymentMethod !== "cash";
+}
+
+// Sales paid by bank or transfer, grouped by the account they went into; "unassigned" when no account matches.
+function bankSaleBuckets(accounts: Doc<"bankAccounts">[], invoices: Doc<"invoices">[], payments: Doc<"payments">[]) {
+  const byKey = new Map(accounts.map((account) => [bankKey(account), account]));
+  const buckets = new Map<string, LedgerRow[]>();
+  function add(invoice: Doc<"invoices">, row: LedgerRow) {
+    const account = byKey.get(invoice.bankAccount ?? "") ?? null;
+    if (account && !onOrAfter(row.date, account.asOfDate)) return;
+    const id: string = account?._id ?? UNASSIGNED;
+    const list = buckets.get(id) ?? [];
+    list.push(row);
+    buckets.set(id, list);
+  }
+  const invoicesById = new Map(invoices.map((invoice) => [invoice._id, invoice]));
+  for (const invoice of invoices) {
+    if (invoice.source !== "pos" || !paidIntoBank(invoice)) continue;
+    const taken = invoice.cashReceived === undefined ? invoice.total : Math.min(invoice.total, invoice.cashReceived);
+    if (!(taken > 0)) continue;
+    add(invoice, entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, taken));
+  }
+  for (const payment of payments) {
+    if (payment.direction !== "in" || !payment.invoiceId || payment.note === "POS sale") continue;
+    const invoice = invoicesById.get(payment.invoiceId);
+    if (!paidIntoBank(invoice)) continue;
+    // A payment that names its own bank is already counted by bankPaymentEntries.
+    if (payment.method && payment.method !== "cash" && matchedAccount(accounts, payment.bankName)) continue;
+    add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
+  }
+  return buckets;
+}
+
 function cashEntries(
   book: { openingAmount: number; asOfDate: number },
   accounts: Doc<"bankAccounts">[],
@@ -204,15 +257,16 @@ function cashEntries(
   for (const invoice of invoices) {
     if (invoice.source !== "pos") continue;
     if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
-    if (!(invoice.total > 0) || !onOrAfter(invoice.date, book.asOfDate)) continue;
-    rows.push(entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, invoice.total));
+    const taken = invoice.cashReceived === undefined ? invoice.total : Math.min(invoice.total, invoice.cashReceived);
+    if (!(taken > 0) || !onOrAfter(invoice.date, book.asOfDate)) continue;
+    rows.push(entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, taken));
   }
   const invoicesById = new Map(invoices.map((invoice) => [invoice._id, invoice]));
   for (const payment of payments) {
     if (!onOrAfter(payment.date, book.asOfDate)) continue;
     if (payment.direction === "in" && payment.invoiceId) {
       const invoice = invoicesById.get(payment.invoiceId);
-      if (!invoice || invoice.source === "pos") continue;
+      if (!invoice || payment.note === "POS sale") continue;
       if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
       rows.push(entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
       continue;
@@ -305,15 +359,14 @@ function totals(rows: LedgerRow[]) {
   return { totalIn: roundMoney(totalIn), totalOut: roundMoney(totalOut) };
 }
 
-async function requireBank(ctx: MutationCtx, id: Id<"bankAccounts">) {
+async function requireBank(ctx: MutationCtx, id: AccountRef) {
+  if (id === UNASSIGNED) return unassignedAccount;
   const account = await ctx.db.get(id);
   if (!account) throw new Error("That bank account is no longer on the list.");
   return account;
 }
 
-export const overview = query({
-  args: {},
-  handler: async (ctx) => {
+async function buildOverview(ctx: QueryCtx) {
     const [accounts, moves, payments, invoices, expenses, expenseCategories, salesReturns, purchaseReturns, cashBooks] =
       await Promise.all([
         ctx.db.query("bankAccounts").collect(),
@@ -330,10 +383,12 @@ export const overview = query({
       (a, b) => a.bankName.localeCompare(b.bankName) || (a.accountTitle ?? "").localeCompare(b.accountTitle ?? ""),
     );
     const categoryNames = new Map(expenseCategories.map((category) => [category._id, category.name]));
+    const sales = bankSaleBuckets(sortedAccounts, invoices, payments);
     const banks = sortedAccounts.map((account) => {
       const transactions = sortEntries([
         ...moves.map((move) => bankMoveEntry(account, move, sortedAccounts)).filter((row) => row !== null),
         ...bankPaymentEntries(account, sortedAccounts, payments),
+        ...(sales.get(account._id) ?? []),
       ]);
       const currentBalance = roundMoney(
         account.openingBalance + transactions.reduce((sum, row) => sum + row.amount, 0),
@@ -349,6 +404,23 @@ export const overview = query({
         transactions,
       };
     });
+    const unassigned = sortEntries([
+      ...(sales.get(UNASSIGNED) ?? []),
+      ...moves.map((move) => bankMoveEntry(unassignedAccount, move, sortedAccounts)).filter((row) => row !== null),
+    ]);
+    const unassignedBank =
+      unassigned.length === 0
+        ? null
+        : {
+            id: UNASSIGNED as string,
+            bankName: unassignedAccount.bankName,
+            accountTitle: "",
+            accountNumber: "",
+            openingBalance: 0,
+            asOfDate: 0,
+            currentBalance: roundMoney(unassigned.reduce((sum, row) => sum + row.amount, 0)),
+            transactions: unassigned,
+          };
     const book = cashBook(cashBooks);
     const transactions = cashEntries(
       book,
@@ -364,7 +436,10 @@ export const overview = query({
     const { totalIn, totalOut } = totals(transactions);
     return {
       banks,
-      totalInBanks: roundMoney(banks.reduce((sum, bank) => sum + bank.currentBalance, 0)),
+      unassignedBank,
+      totalInBanks: roundMoney(
+        banks.reduce((sum, bank) => sum + bank.currentBalance, 0) + (unassignedBank?.currentBalance ?? 0),
+      ),
       cash: {
         openingAmount: book.openingAmount,
         asOfDate: book.asOfDate,
@@ -374,7 +449,28 @@ export const overview = query({
         transactions,
       },
     };
-  },
+}
+
+// Money can only leave an account or the cash drawer if it is there.
+async function requireFunds(ctx: QueryCtx, source: AccountRef | "cash", amount: number) {
+  const overview = await buildOverview(ctx);
+  if (source === "cash") {
+    if (amount - overview.cash.currentBalance > 0.001) {
+      throw new Error(`Cash in hand is only ${overview.cash.currentBalance.toFixed(2)}.`);
+    }
+    return;
+  }
+  const account =
+    source === UNASSIGNED ? overview.unassignedBank : overview.banks.find((bank) => bank.id === source);
+  const balance = account?.currentBalance ?? 0;
+  if (amount - balance > 0.001) {
+    throw new Error(`${account?.bankName ?? unassignedAccount.bankName} only has ${balance.toFixed(2)}.`);
+  }
+}
+
+export const overview = query({
+  args: {},
+  handler: async (ctx) => await buildOverview(ctx),
 });
 
 export const createBank = mutation({
@@ -435,11 +531,13 @@ export const adjustCash = mutation({
     description: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const amount = positiveAmount(args.amount);
+    if (args.direction === "out") await requireFunds(ctx, "cash", amount);
     await ctx.db.insert("financeMoves", {
       date: requireDate(args.date),
       kind: "cash_adjust",
       direction: args.direction,
-      amount: positiveAmount(args.amount),
+      amount,
       description: optionalText(args.description),
     });
     return null;
@@ -448,7 +546,7 @@ export const adjustCash = mutation({
 
 export const adjustBank = mutation({
   args: {
-    accountId: v.id("bankAccounts"),
+    accountId: accountRef,
     direction,
     amount: v.number(),
     date: v.number(),
@@ -456,11 +554,13 @@ export const adjustBank = mutation({
   },
   handler: async (ctx, args) => {
     await requireBank(ctx, args.accountId);
+    const amount = positiveAmount(args.amount);
+    if (args.direction === "out") await requireFunds(ctx, args.accountId, amount);
     await ctx.db.insert("financeMoves", {
       date: requireDate(args.date),
       kind: "bank_adjust",
       direction: args.direction,
-      amount: positiveAmount(args.amount),
+      amount,
       accountId: args.accountId,
       description: optionalText(args.description),
     });
@@ -471,8 +571,8 @@ export const adjustBank = mutation({
 export const transfer = mutation({
   args: {
     kind: transferKind,
-    accountId: v.id("bankAccounts"),
-    counterAccountId: v.optional(v.id("bankAccounts")),
+    accountId: accountRef,
+    counterAccountId: v.optional(accountRef),
     amount: v.number(),
     date: v.number(),
     description: v.optional(v.string()),
@@ -482,6 +582,7 @@ export const transfer = mutation({
     const date = requireDate(args.date);
     if (args.kind === "bank_to_cash" || args.kind === "cash_to_bank") {
       await requireBank(ctx, args.accountId);
+      await requireFunds(ctx, args.kind === "bank_to_cash" ? args.accountId : "cash", amount);
       await ctx.db.insert("financeMoves", {
         date,
         kind: args.kind,
@@ -496,6 +597,7 @@ export const transfer = mutation({
     await requireBank(ctx, args.accountId);
     await requireBank(ctx, args.counterAccountId);
     if (args.accountId === args.counterAccountId) throw new Error("Choose two different bank accounts.");
+    await requireFunds(ctx, args.accountId, amount);
     await ctx.db.insert("financeMoves", {
       date,
       kind: args.kind,

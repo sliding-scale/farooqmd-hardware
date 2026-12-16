@@ -1,5 +1,6 @@
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export function RowMenu({
   label,
@@ -49,9 +50,9 @@ export function RowMenu({
       >
         <MoreHorizontal className="size-4" />
       </button>
-      {pos ? (
+      {pos ? createPortal(
         <div
-          className="fixed z-50 min-w-36 rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+          className="fixed z-[60] min-w-40 whitespace-nowrap rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
           style={{
             top: pos.top,
             left: pos.left,
@@ -74,7 +75,8 @@ export function RowMenu({
               {item.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );
