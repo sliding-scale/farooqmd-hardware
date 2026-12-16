@@ -103,6 +103,7 @@ export const create = mutation({
     qty: v.number(),
     costPrice: v.number(),
     salePrice: v.number(),
+    reorderLevel: v.optional(v.number()),
     imageId: v.optional(v.id("_storage")),
   },
   handler: async (ctx, args) => {
@@ -116,6 +117,7 @@ export const create = mutation({
     const qty = quantity(args.qty, "Initial quantity");
     const costPrice = money(args.costPrice, "Cost price");
     const salePrice = money(args.salePrice, "Sell price");
+    const reorderLevel = quantity(args.reorderLevel ?? 0, "Low stock level");
     const productId = await ctx.db.insert("products", {
       name,
       sku,
@@ -128,7 +130,7 @@ export const create = mutation({
       costPrice,
       salePrice,
       averageCost: costPrice,
-      reorderLevel: 0,
+      reorderLevel,
       isActive: true,
     });
     if (qty > 0) {
