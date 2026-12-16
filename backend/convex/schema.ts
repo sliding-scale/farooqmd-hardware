@@ -113,6 +113,8 @@ export default defineSchema({
     date: v.number(),
     status: paymentStatus,
     orderStatus: v.union(v.literal("pending"), v.literal("received")),
+    // True once the bill's products were added to stock (now always, whatever the order status).
+    stockReceived: v.optional(v.boolean()),
     total: v.number(),
     amountPaid: v.number(),
     billingAddress: v.optional(v.string()),

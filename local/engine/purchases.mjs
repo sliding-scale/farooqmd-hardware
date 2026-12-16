@@ -45,6 +45,10 @@ function reverseReceipt(purchaseId) {
   return touched;
 }
 
+function stockIsIn(purchase) {
+  return purchase.orderStatus === "received" || purchase.stockReceived === true;
+}
+
 function readPayNow(value, open) {
   const amount = Math.round(Number(value ?? 0) * 100) / 100;
   if (!Number.isFinite(amount) || amount < 0) throw new Error("Amount paid must be zero or more.");
@@ -99,6 +103,7 @@ export const queries = {
         vendorName: get("parties", purchase.vendorId)?.name ?? "Vendor",
         date: purchase.date,
         orderStatus: purchase.orderStatus,
+        stockReceived: stockIsIn(purchase),
         paymentStatus: purchase.status,
         total: purchase.total,
         amountPaid: purchase.amountPaid,
@@ -156,6 +161,7 @@ export const mutations = {
       date: args.date,
       status: "unpaid",
       orderStatus: args.orderStatus,
+      stockReceived: true,
       total: 0,
       amountPaid: 0,
       billingAddress: args.billingAddress?.trim() || undefined,
@@ -163,7 +169,7 @@ export const mutations = {
       memo: args.memo?.trim() || undefined,
     });
     const { total, ready } = writeLines(id, args.lines);
-    const touched = args.orderStatus === "received" ? receiveLines(id, args.date, ready) : [];
+    const touched = receiveLines(id, args.date, ready);
     const paid = readPayNow(args.payNow, total);
     payWithOrder(id, vendor._id, args.date, paid);
     patch("purchases", id, { total, amountPaid: paid, status: statusFor(total, paid) });
@@ -180,11 +186,11 @@ export const mutations = {
     if (all("purchases").some((row) => row._id !== args.id && row.number.toLowerCase() === number.toLowerCase())) {
       throw new Error("That bill number is already used.");
     }
-    const wasReceived = purchase.orderStatus === "received";
+    const wasReceived = stockIsIn(purchase);
     const restored = wasReceived ? reverseReceipt(purchase._id) : [];
     for (const line of linesOf("purchaseLines", "purchaseId", purchase._id)) remove("purchaseLines", line._id);
     const { total, ready } = writeLines(purchase._id, args.lines ?? []);
-    const touched = args.orderStatus === "received" ? receiveLines(purchase._id, args.date, ready) : [];
+    const touched = receiveLines(purchase._id, args.date, ready);
     const paid = readPayNow(args.payNow, Math.max(0, Math.round((total - purchase.amountPaid) * 100) / 100));
     payWithOrder(purchase._id, vendor._id, args.date, paid);
     const amountPaid = Math.round((purchase.amountPaid + paid) * 100) / 100;
@@ -193,6 +199,7 @@ export const mutations = {
       vendorId: vendor._id,
       date: args.date,
       orderStatus: args.orderStatus,
+      stockReceived: true,
       total,
       amountPaid,
       status: statusFor(total, amountPaid),
@@ -209,7 +216,7 @@ export const mutations = {
     if (all("purchaseReturns").some((row) => row.purchaseId === purchase._id)) {
       throw new Error("Delete the purchase return for this bill first.");
     }
-    const touched = purchase.orderStatus === "received" ? reverseReceipt(purchase._id) : [];
+    const touched = stockIsIn(purchase) ? reverseReceipt(purchase._id) : [];
     for (const line of linesOf("purchaseLines", "purchaseId", purchase._id)) remove("purchaseLines", line._id);
     for (const payment of all("payments").filter((row) => row.purchaseId === purchase._id)) remove("payments", payment._id);
     remove("purchases", purchase._id);

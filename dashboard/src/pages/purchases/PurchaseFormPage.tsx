@@ -247,7 +247,7 @@ function PurchaseOrderForm() {
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
           {purchaseId ? "Edit purchase order" : "Create purchase order"}
         </h1>
-        <p className="mt-1 text-sm text-slate-500">Stock is added when the order is marked received.</p>
+        <p className="mt-1 text-sm text-slate-500">Stock is added to inventory as soon as the order is saved.</p>
       </div>
 
       <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -524,7 +524,7 @@ function PurchaseOrderForm() {
             <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
               {form.orderStatus === "received"
                 ? "Stock is added and the full bill is recorded as paid."
-                : "Stock is not added yet. Any amount paid is recorded as a payment to the vendor."}
+                : "Stock is added. Any amount paid is recorded as a payment to the vendor; the rest stays as dues."}
             </p>
             {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
             <button

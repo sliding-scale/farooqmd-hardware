@@ -256,11 +256,7 @@ export function PayDuesPanel() {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-xs font-medium tracking-wide text-slate-500">Add products to a bill</p>
-                <p className="mt-1 text-xs text-slate-400">
-                  {target?.orderStatus === "received"
-                    ? "This bill is received, so stock is added straight away."
-                    : "This bill is pending, so stock is added when it is marked received."}
-                </p>
+                <p className="mt-1 text-xs text-slate-400">Added products go into stock straight away.</p>
               </div>
               <label className="block">
                 <span className="sr-only">Bill</span>

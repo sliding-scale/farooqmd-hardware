@@ -196,7 +196,6 @@ export const nav: NavItem[] = [
     children: [
       { label: "All Purchase Orders", to: "/purchases" },
       { label: "Create Purchase Order", to: "/purchases/new" },
-      { label: "Make Payment", to: "/purchases/payments" },
       { label: "Transactions", to: "/purchases/transactions" },
       { label: "Purchase Returns", to: "/purchases/returns" },
     ],

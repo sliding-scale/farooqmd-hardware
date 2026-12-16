@@ -282,8 +282,8 @@ export function PurchasesPage() {
           >
             <h2 className="text-lg font-semibold text-slate-900">Delete {pending.number}?</h2>
             <p className="mt-2 text-sm text-slate-500">
-              {pending.orderStatus === "received"
-                ? "This removes the bill and puts the received stock back."
+              {pending.stockReceived
+                ? "This removes the bill and takes its stock back out of inventory."
                 : "This removes the bill. Stock stays the same because it was not received."}
             </p>
             <div className="mt-5 flex justify-end gap-2">
