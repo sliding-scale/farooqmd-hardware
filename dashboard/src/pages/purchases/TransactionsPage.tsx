@@ -1,8 +1,7 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
-import { BadgeCheck, CalendarClock, Plus, Search, Wallet } from "lucide-react";
+import { BadgeCheck, CalendarClock, Search, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, inputDayKey } from "../sales/format";
@@ -26,7 +25,6 @@ export function TransactionsPage() {
   const data = useQuery(api.vendorPayments.transactions);
   const removePayment = useMutation(api.vendorPayments.remove);
   const setPaymentStatus = useMutation(api.vendorPayments.setStatus);
-  const navigate = useNavigate();
   const [now] = useState(() => new Date());
   const [query, setQuery] = useState("");
   const [vendorId, setVendorId] = useState("all");
@@ -85,14 +83,6 @@ export function TransactionsPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Vendor transactions</h1>
           <p className="mt-1 text-sm text-slate-500">Payments made to vendors.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate("/purchases/payments")}
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-[#1e4bb8] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#183f9a]"
-        >
-          <Plus className="size-4" />
-          Make payment
-        </button>
       </div>
 
       <div className="mt-5 grid gap-3 md:grid-cols-3">
