@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, lineAmount, millisToInput, todayInput } from "../sales/format";
+import { PayDuesPanel } from "./PayDuesPanel";
 
 type OrderStatus = "pending" | "received";
 
@@ -54,7 +55,49 @@ function emptyForm(): FormState {
   };
 }
 
+type Tab = "order" | "dues";
+
 export function PurchaseFormPage() {
+  const [params, setParams] = useSearchParams();
+  if (params.get("id")) return <PurchaseOrderForm />;
+  const tab: Tab = params.get("tab") === "dues" ? "dues" : "order";
+  return (
+    <div>
+      <div role="tablist" aria-label="Purchase actions" className="mb-5 inline-flex rounded-xl bg-slate-100 p-1">
+        {(
+          [
+            ["order", "Create order"],
+            ["dues", "Pay dues"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            onClick={() => setParams(value === "dues" ? { tab: "dues" } : {}, { replace: true })}
+            className={`rounded-lg px-4 py-1.5 text-sm font-medium ${
+              tab === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "dues" ? (
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Pay dues</h1>
+          <p className="mt-1 text-sm text-slate-500">Pay off what is still owed to a vendor.</p>
+          <PayDuesPanel />
+        </div>
+      ) : (
+        <PurchaseOrderForm />
+      )}
+    </div>
+  );
+}
+
+function PurchaseOrderForm() {
   const [params] = useSearchParams();
   const rawId = params.get("id");
   const purchaseId = rawId ? (rawId as Id<"purchases">) : undefined;
