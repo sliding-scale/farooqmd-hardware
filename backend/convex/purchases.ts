@@ -92,6 +92,10 @@ async function payWithOrder(
   });
 }
 
+function stockIsIn(purchase: { orderStatus: string; stockReceived?: boolean }) {
+  return purchase.orderStatus === "received" || purchase.stockReceived === true;
+}
+
 async function vendorOrThrow(ctx: MutationCtx | QueryCtx, id: Id<"parties">) {
   const party = await ctx.db.get(id);
   if (!party || party.type === "customer" || party.isWalkIn) throw new Error("Choose a vendor.");
@@ -229,6 +233,7 @@ export const list = query({
           vendorName: vendor?.name ?? "Vendor",
           date: purchase.date,
           orderStatus: purchase.orderStatus,
+          stockReceived: stockIsIn(purchase),
           paymentStatus: purchase.status,
           total: purchase.total,
           amountPaid: purchase.amountPaid,
@@ -319,13 +324,14 @@ export const create = mutation({
       date,
       status: "unpaid",
       orderStatus: args.orderStatus,
+      stockReceived: true,
       total: 0,
       amountPaid: 0,
       billingAddress: args.billingAddress.trim() || undefined,
       supplierMessage: args.supplierMessage.trim() || undefined,
       memo: args.memo.trim() || undefined,
     });
-    const total = await writeLines(ctx, purchaseId, date, args.lines, false, args.orderStatus === "received");
+    const total = await writeLines(ctx, purchaseId, date, args.lines, false, true);
     const paid = readPayNow(args.payNow, total);
     await payWithOrder(ctx, purchaseId, vendor._id, date, paid);
     await ctx.db.patch(purchaseId, { total, amountPaid: paid, status: paymentStatus(total, paid) });
@@ -341,14 +347,14 @@ export const update = mutation({
     const vendor = await vendorOrThrow(ctx, args.vendorId);
     const number = await billNumber(ctx, args.number, purchase._id);
     const date = readDate(args.date);
-    const wasReceived = purchase.orderStatus === "received";
+    const wasReceived = stockIsIn(purchase);
     const total = await writeLines(
       ctx,
       purchase._id,
       date,
       args.lines,
       wasReceived,
-      args.orderStatus === "received",
+      true,
     );
     const paid = readPayNow(args.payNow, Math.max(0, roundMoney(total - purchase.amountPaid)));
     await payWithOrder(ctx, purchase._id, vendor._id, date, paid);
@@ -358,6 +364,7 @@ export const update = mutation({
       vendorId: vendor._id,
       date,
       orderStatus: args.orderStatus,
+      stockReceived: true,
       total,
       amountPaid,
       status: paymentStatus(total, amountPaid),
@@ -377,7 +384,7 @@ export const remove = mutation({
     if (returns.some((row) => row.purchaseId === purchase._id)) {
       throw new Error("Delete the purchase return for this bill first.");
     }
-    if (purchase.orderStatus === "received") await reverseReceipt(ctx, purchase._id);
+    if (stockIsIn(purchase)) await reverseReceipt(ctx, purchase._id);
     const lines = await ctx.db
       .query("purchaseLines")
       .withIndex("by_purchase", (q) => q.eq("purchaseId", purchase._id))
