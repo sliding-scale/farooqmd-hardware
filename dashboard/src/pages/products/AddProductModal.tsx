@@ -23,6 +23,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
   const [sku, setSku] = useState("");
   const [skuTouched, setSkuTouched] = useState(false);
   const [qty, setQty] = useState("0");
+  const [reorderLevel, setReorderLevel] = useState("0");
   const [categoryId, setCategoryId] = useState("");
   const [brandId, setBrandId] = useState("");
   const [unit, setUnit] = useState("");
@@ -60,6 +61,9 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     categoryId.length > 0 &&
     Number.isFinite(Number(qty)) &&
     Number(qty) >= 0 &&
+    reorderLevel.trim() !== "" &&
+    Number.isFinite(Number(reorderLevel)) &&
+    Number(reorderLevel) >= 0 &&
     Number.isFinite(Number(packSize)) &&
     Number(packSize) > 0;
 
@@ -78,6 +82,14 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     }
     if (!Number.isFinite(Number(qty)) || Number(qty) < 0) {
       setError("Enter an initial quantity.");
+      return;
+    }
+    if (
+      reorderLevel.trim() === "" ||
+      !Number.isFinite(Number(reorderLevel)) ||
+      Number(reorderLevel) < 0
+    ) {
+      setError("Low stock level must be zero or more.");
       return;
     }
     if (!Number.isFinite(Number(packSize)) || Number(packSize) <= 0) {
@@ -106,6 +118,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
         unit: unit || undefined,
         packSize: Number(packSize),
         qty: Number(qty),
+        reorderLevel: Number(reorderLevel),
         costPrice: cost,
         salePrice: sale,
       });
@@ -204,6 +217,21 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
                 />
               </label>
             </div>
+            <label className="block text-sm font-medium text-slate-800">
+              Low Stock Alert At<span className="text-rose-500">*</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={reorderLevel}
+                onChange={(event) => setReorderLevel(event.target.value)}
+                placeholder="e.g. 10"
+                className={fieldClass}
+              />
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                The product is marked as low stock when its quantity reaches this number or below.
+              </span>
+            </label>
             <div className="grid grid-cols-2 gap-4">
             <label className="block text-sm font-medium text-slate-800">
               Category<span className="text-rose-500">*</span>

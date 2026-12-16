@@ -47,6 +47,7 @@ export const mutations = {
     const qty = quantity(args.qty, "Initial quantity");
     const costPrice = money(args.costPrice, "Cost price");
     const salePrice = money(args.salePrice, "Sell price");
+    const reorderLevel = quantity(args.reorderLevel ?? 0, "Low stock level");
     const id = insert("products", {
       name: productName,
       sku,
@@ -59,7 +60,7 @@ export const mutations = {
       costPrice,
       salePrice,
       averageCost: costPrice,
-      reorderLevel: 0,
+      reorderLevel,
       isActive: true,
     });
     if (qty > 0) {
