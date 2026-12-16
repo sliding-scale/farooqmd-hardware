@@ -45,6 +45,28 @@ function reverseReceipt(purchaseId) {
   return touched;
 }
 
+function readPayNow(value, open) {
+  const amount = Math.round(Number(value ?? 0) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < 0) throw new Error("Amount paid must be zero or more.");
+  if (amount - open > 0.001) throw new Error(`Amount paid cannot be more than ${open}.`);
+  return amount;
+}
+
+function payWithOrder(purchaseId, vendorId, date, amount) {
+  if (amount <= 0) return;
+  insert("payments", {
+    number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+    partyId: vendorId,
+    direction: "out",
+    amount,
+    date,
+    purchaseId,
+    note: "Paid with purchase order",
+    method: "cash",
+    clearanceStatus: "cleared",
+  }, { dirty: 0 });
+}
+
 function writeLines(purchaseId, lines) {
   let total = 0;
   const ready = [];
@@ -77,8 +99,9 @@ export const queries = {
         vendorName: get("parties", purchase.vendorId)?.name ?? "Vendor",
         date: purchase.date,
         orderStatus: purchase.orderStatus,
-        paymentStatus: purchase.status === "paid" ? "paid" : "unpaid",
+        paymentStatus: purchase.status,
         total: purchase.total,
+        amountPaid: purchase.amountPaid,
       }))
       .sort((a, b) => b.date - a.date || b.number.localeCompare(a.number));
   },
@@ -141,7 +164,9 @@ export const mutations = {
     });
     const { total, ready } = writeLines(id, args.lines);
     const touched = args.orderStatus === "received" ? receiveLines(id, args.date, ready) : [];
-    patch("purchases", id, { total, status: statusFor(total, 0) });
+    const paid = readPayNow(args.payNow, total);
+    payWithOrder(id, vendor._id, args.date, paid);
+    patch("purchases", id, { total, amountPaid: paid, status: statusFor(total, paid) });
     enqueue("purchases:create", args, id, touched);
     return id;
   },
@@ -160,13 +185,17 @@ export const mutations = {
     for (const line of linesOf("purchaseLines", "purchaseId", purchase._id)) remove("purchaseLines", line._id);
     const { total, ready } = writeLines(purchase._id, args.lines ?? []);
     const touched = args.orderStatus === "received" ? receiveLines(purchase._id, args.date, ready) : [];
+    const paid = readPayNow(args.payNow, Math.max(0, Math.round((total - purchase.amountPaid) * 100) / 100));
+    payWithOrder(purchase._id, vendor._id, args.date, paid);
+    const amountPaid = Math.round((purchase.amountPaid + paid) * 100) / 100;
     patch("purchases", purchase._id, {
       number,
       vendorId: vendor._id,
       date: args.date,
       orderStatus: args.orderStatus,
       total,
-      status: statusFor(total, purchase.amountPaid),
+      amountPaid,
+      status: statusFor(total, amountPaid),
       billingAddress: args.billingAddress?.trim() || undefined,
       supplierMessage: args.supplierMessage?.trim() || undefined,
       memo: args.memo?.trim() || undefined,

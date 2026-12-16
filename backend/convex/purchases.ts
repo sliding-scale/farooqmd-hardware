@@ -21,6 +21,7 @@ const purchaseFields = {
   supplierMessage: v.string(),
   memo: v.string(),
   lines: v.array(lineArg),
+  payNow: v.optional(v.number()),
 };
 
 function roundQty(value: number) {
@@ -51,6 +52,44 @@ function paymentStatus(total: number, paid: number) {
   if (due <= 0) return "paid" as const;
   if (paid > 0) return "partial" as const;
   return "unpaid" as const;
+}
+
+async function nextPaymentNumber(ctx: MutationCtx) {
+  const rows = await ctx.db.query("payments").collect();
+  let max = 0;
+  for (const row of rows) {
+    const match = /^PMT-(\d+)$/.exec(row.number ?? "");
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `PMT-${String(max + 1).padStart(4, "0")}`;
+}
+
+function readPayNow(value: number | undefined, open: number) {
+  const amount = roundMoney(value ?? 0);
+  if (!Number.isFinite(amount) || amount < 0) throw new Error("Amount paid must be zero or more.");
+  if (amount - open > 0.001) throw new Error(`Amount paid cannot be more than ${open}.`);
+  return amount;
+}
+
+async function payWithOrder(
+  ctx: MutationCtx,
+  purchaseId: Id<"purchases">,
+  vendorId: Id<"parties">,
+  date: number,
+  amount: number,
+) {
+  if (amount <= 0) return;
+  await ctx.db.insert("payments", {
+    number: await nextPaymentNumber(ctx),
+    partyId: vendorId,
+    direction: "out",
+    amount,
+    date,
+    purchaseId,
+    note: "Paid with purchase order",
+    method: "cash",
+    clearanceStatus: "cleared",
+  });
 }
 
 async function vendorOrThrow(ctx: MutationCtx | QueryCtx, id: Id<"parties">) {
@@ -190,8 +229,9 @@ export const list = query({
           vendorName: vendor?.name ?? "Vendor",
           date: purchase.date,
           orderStatus: purchase.orderStatus,
-          paymentStatus: purchase.status === "paid" ? ("paid" as const) : ("unpaid" as const),
+          paymentStatus: purchase.status,
           total: purchase.total,
+          amountPaid: purchase.amountPaid,
         };
       }),
     );
@@ -286,7 +326,9 @@ export const create = mutation({
       memo: args.memo.trim() || undefined,
     });
     const total = await writeLines(ctx, purchaseId, date, args.lines, false, args.orderStatus === "received");
-    await ctx.db.patch(purchaseId, { total, status: paymentStatus(total, 0) });
+    const paid = readPayNow(args.payNow, total);
+    await payWithOrder(ctx, purchaseId, vendor._id, date, paid);
+    await ctx.db.patch(purchaseId, { total, amountPaid: paid, status: paymentStatus(total, paid) });
     return purchaseId;
   },
 });
@@ -308,13 +350,17 @@ export const update = mutation({
       wasReceived,
       args.orderStatus === "received",
     );
+    const paid = readPayNow(args.payNow, Math.max(0, roundMoney(total - purchase.amountPaid)));
+    await payWithOrder(ctx, purchase._id, vendor._id, date, paid);
+    const amountPaid = roundMoney(purchase.amountPaid + paid);
     await ctx.db.patch(purchase._id, {
       number,
       vendorId: vendor._id,
       date,
       orderStatus: args.orderStatus,
       total,
-      status: paymentStatus(total, purchase.amountPaid),
+      amountPaid,
+      status: paymentStatus(total, amountPaid),
       billingAddress: args.billingAddress.trim() || undefined,
       supplierMessage: args.supplierMessage.trim() || undefined,
       memo: args.memo.trim() || undefined,

@@ -9,7 +9,7 @@ import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "../sal
 import { RowMenu } from "../sales/RowMenu";
 
 type OrderFilter = "all" | "pending" | "received";
-type StatusFilter = "all" | "paid" | "unpaid";
+type StatusFilter = "all" | "paid" | "partial" | "unpaid";
 
 export function PurchasesPage() {
   const orders = useQuery(api.purchases.list);
@@ -102,6 +102,7 @@ export function PurchasesPage() {
         >
           <option value="all">All statuses</option>
           <option value="paid">Paid</option>
+          <option value="partial">Partially paid</option>
           <option value="unpaid">Unpaid</option>
         </select>
         <div className="flex items-center gap-2">
@@ -176,10 +177,16 @@ export function PurchasesPage() {
                         className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                           row.paymentStatus === "paid"
                             ? "bg-emerald-50 text-emerald-700"
-                            : "bg-rose-50 text-rose-700"
+                            : row.paymentStatus === "partial"
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-rose-50 text-rose-700"
                         }`}
                       >
-                        {row.paymentStatus === "paid" ? "Paid" : "Unpaid"}
+                        {row.paymentStatus === "paid"
+                          ? "Paid"
+                          : row.paymentStatus === "partial"
+                            ? `Partial · ${formatMoney(row.total - row.amountPaid)} due`
+                            : "Unpaid"}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-medium text-slate-800">{formatMoney(row.total)}</td>
