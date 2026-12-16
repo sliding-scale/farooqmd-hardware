@@ -28,6 +28,7 @@ type FormState = {
   orderStatus: OrderStatus;
   supplierMessage: string;
   memo: string;
+  paidNow: string;
   lines: LineDraft[];
   next: number;
 };
@@ -47,6 +48,7 @@ function emptyForm(): FormState {
     orderStatus: "pending",
     supplierMessage: "",
     memo: "",
+    paidNow: "",
     lines: [blankLine("line-1")],
     next: 2,
   };
@@ -79,6 +81,7 @@ export function PurchaseFormPage() {
       orderStatus: purchase.orderStatus,
       supplierMessage: purchase.supplierMessage ?? "",
       memo: purchase.memo ?? "",
+      paidNow: "",
       lines: purchase.lines.length
         ? purchase.lines.map((line, index) => ({
             key: `${purchase._id}-${index}`,
@@ -106,6 +109,11 @@ export function PurchaseFormPage() {
     .filter((product) => product.isActive || form.lines.some((line) => line.productId === product._id))
     .sort((a, b) => a.name.localeCompare(b.name));
   const total = form.lines.reduce((sum, line) => sum + lineAmount(line.qty, line.cost), 0);
+  const alreadyPaid = purchase?.amountPaid ?? 0;
+  const openAmount = Math.max(0, Math.round((total - alreadyPaid) * 100) / 100);
+  const enteredPaid = Number(form.paidNow || 0);
+  const payNow = form.orderStatus === "received" ? openAmount : enteredPaid;
+  const remaining = Number.isFinite(payNow) ? Math.max(0, Math.round((openAmount - payNow) * 100) / 100) : openAmount;
 
   function patchLine(key: string, patch: Partial<LineDraft>) {
     setForm((current) => ({
@@ -150,6 +158,14 @@ export function PurchaseFormPage() {
         return;
       }
     }
+    if (!Number.isFinite(payNow) || payNow < 0) {
+      setError("Amount paid must be zero or more.");
+      return;
+    }
+    if (payNow - openAmount > 0.001) {
+      setError(`Amount paid cannot be more than ${formatMoney(openAmount)}.`);
+      return;
+    }
     setSaving(true);
     setError("");
     const payload = {
@@ -160,6 +176,7 @@ export function PurchaseFormPage() {
       orderStatus: form.orderStatus,
       supplierMessage: form.supplierMessage,
       memo: form.memo,
+      payNow: Math.round(payNow * 100) / 100,
       lines: lines.map((line) => ({
         productId: line.productId as Id<"products">,
         description: line.description,
@@ -429,8 +446,42 @@ export function PurchaseFormPage() {
                 ))}
               </div>
             </div>
+            <div className="mt-3 space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm">
+              {alreadyPaid > 0 ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Already paid</span>
+                  <span className="font-medium text-slate-700">{formatMoney(alreadyPaid)}</span>
+                </div>
+              ) : null}
+              {form.orderStatus === "received" ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Paid now (full)</span>
+                  <span className="font-semibold text-emerald-700">{formatMoney(openAmount)}</span>
+                </div>
+              ) : (
+                <label className="block">
+                  <span className="text-xs font-medium tracking-wide text-slate-500">Amount paid now (Rs.)</span>
+                  <input
+                    aria-label="Amount paid now"
+                    inputMode="decimal"
+                    value={form.paidNow}
+                    onChange={(event) => setForm((current) => ({ ...current, paidNow: event.target.value }))}
+                    placeholder="0"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-right text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+                  />
+                </label>
+              )}
+              <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+                <span className="text-slate-600">Remaining to vendor</span>
+                <span className={`font-semibold ${remaining > 0 ? "text-rose-600" : "text-slate-700"}`}>
+                  {formatMoney(remaining)}
+                </span>
+              </div>
+            </div>
             <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Inventory updates when the order is marked as received.
+              {form.orderStatus === "received"
+                ? "Stock is added and the full bill is recorded as paid."
+                : "Stock is not added yet. Any amount paid is recorded as a payment to the vendor."}
             </p>
             {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
             <button
