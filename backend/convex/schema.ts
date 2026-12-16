@@ -84,6 +84,7 @@ export default defineSchema({
     amountPaid: v.number(),
     billingAddress: v.optional(v.string()),
     paymentMethod: v.optional(v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"))),
+    bankAccount: v.optional(v.string()),
     priceList: v.optional(v.union(v.literal("retail"), v.literal("wholesale"))),
     otherCharges: v.optional(v.number()),
     discount: v.optional(v.number()),
@@ -277,8 +278,9 @@ export default defineSchema({
     ),
     direction: v.optional(v.union(v.literal("in"), v.literal("out"))),
     amount: v.number(),
-    accountId: v.optional(v.id("bankAccounts")),
-    counterAccountId: v.optional(v.id("bankAccounts")),
+    // "unassigned" is bank money that is not in a named account.
+    accountId: v.optional(v.union(v.id("bankAccounts"), v.literal("unassigned"))),
+    counterAccountId: v.optional(v.union(v.id("bankAccounts"), v.literal("unassigned"))),
     description: v.optional(v.string()),
   }).index("by_account", ["accountId"]),
 

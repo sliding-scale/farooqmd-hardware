@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { bankOptions as listBankOptions, resolveBankAccount } from "./bankKeys";
 
 const lineArg = v.object({
   productId: v.id("products"),
@@ -230,6 +231,11 @@ async function assertCanChange(ctx: MutationCtx, invoiceId: Id<"invoices">) {
   return invoice;
 }
 
+export const bankOptions = query({
+  args: {},
+  handler: async (ctx) => await listBankOptions(ctx),
+});
+
 export const ledger = query({
   args: {},
   handler: async (ctx) => {
@@ -278,11 +284,14 @@ export const ledger = query({
           kind: "invoice" as const,
           number: invoice.number,
           date: invoice.date,
+          createdAt: invoice._creationTime ?? 0,
           source: invoice.source,
+          priceList: invoice.priceList ?? ("retail" as const),
           customerName: partyName.get(invoice.customerId) ?? "Unknown",
           items: itemLabel(lines.map((line) => line.name)),
           amount: invoice.total,
           status: invoice.status === "paid" ? ("paid" as const) : ("unpaid" as const),
+          due: Math.max(0, Math.round((invoice.total - invoice.amountPaid) * 100) / 100),
           lines,
           refundMethod: "",
           notes: "",
@@ -295,10 +304,14 @@ export const ledger = query({
           kind: "payment" as const,
           number: payment.number ?? "Payment",
           date: payment.date,
+          createdAt: payment._creationTime ?? 0,
+        source: undefined,
+        priceList: undefined,
           customerName: partyName.get(payment.partyId) ?? "Unknown",
           items: "—",
           amount: payment.amount,
           status: "paid" as const,
+          due: 0,
           lines: [],
           refundMethod: "",
           notes: "",
@@ -312,10 +325,14 @@ export const ledger = query({
           kind: "return" as const,
           number: row.number,
           date: row.date,
+          createdAt: row._creationTime ?? 0,
+          source: undefined,
+          priceList: undefined,
           customerName: partyName.get(row.customerId) ?? "Unknown",
           items: itemLabel(lines.map((line) => line.name)),
           amount: row.total,
           status: "none" as const,
+          due: 0,
           lines,
           refundMethod: row.refundMethod ?? "",
           notes: row.notes ?? "",
@@ -323,7 +340,7 @@ export const ledger = query({
           note: "",
         };
       }),
-    ].sort((a, b) => b.date - a.date || b.number.localeCompare(a.number));
+    ].sort((a, b) => (b.createdAt || b.date) - (a.createdAt || a.date) || b.date - a.date);
 
     const itemsSold = invoiceLines.reduce((sum, line) => sum + line.qty, 0);
     return {
@@ -412,6 +429,7 @@ const invoiceFields = {
   date: v.number(),
   billingAddress: v.string(),
   paymentMethod,
+  bankAccount: v.optional(v.string()),
   priceList,
   otherCharges: v.number(),
   discount: v.number(),
@@ -441,6 +459,11 @@ export const create = mutation({
     const address = args.billingAddress.trim();
     const source = args.source ?? "invoice";
     const cashReceived = args.cashReceived === undefined ? undefined : money(args.cashReceived);
+    // A key sent by the shop computer is kept as it is: its bank accounts are not stored here.
+    const bankAccount =
+      args.paymentMethod === "cash"
+        ? undefined
+        : (args.bankAccount ?? (await resolveBankAccount(ctx, args.paymentMethod, undefined)));
     const invoiceId = await ctx.db.insert("invoices", {
       number,
       customerId: customer._id,
@@ -451,6 +474,7 @@ export const create = mutation({
       amountPaid: 0,
       billingAddress: address || undefined,
       paymentMethod: args.paymentMethod,
+      bankAccount,
       priceList: args.priceList,
       otherCharges: money(args.otherCharges),
       discount: args.discountMode === "percent" ? args.discount : money(args.discount),
@@ -462,7 +486,9 @@ export const create = mutation({
     const subtotal = await sellLines(ctx, invoiceId, date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
     if (source === "pos") {
-      await ctx.db.patch(invoiceId, { total, status: "paid", amountPaid: total });
+      // POS: cash received below the total leaves the rest owing on the invoice.
+      const paid = cashReceived === undefined ? total : Math.min(total, cashReceived);
+      await ctx.db.patch(invoiceId, { total, amountPaid: paid, status: paid + 0.001 < total ? "unpaid" : "paid" });
     } else {
       const paid = args.amountPaid === undefined ? 0 : money(args.amountPaid);
       if (paid - total > 0.001) throw new Error("Paid amount is more than this bill.");
@@ -496,6 +522,12 @@ export const update = mutation({
     const date = readDate(args.date);
     const number = await invoiceNumber(ctx, args.number, invoice._id);
     const address = args.billingAddress.trim();
+    const bankAccount =
+      args.paymentMethod === "cash"
+        ? undefined
+        : (args.bankAccount ??
+          (await resolveBankAccount(ctx, args.paymentMethod, undefined, invoice.bankAccount)) ??
+          invoice.bankAccount);
     await restoreInvoiceStock(ctx, invoice._id);
     const subtotal = await sellLines(ctx, invoice._id, date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
@@ -510,6 +542,7 @@ export const update = mutation({
       status: statusFor(total, invoice.amountPaid),
       billingAddress: address || undefined,
       paymentMethod: args.paymentMethod,
+      bankAccount,
       priceList: args.priceList,
       otherCharges: money(args.otherCharges),
       discount: args.discountMode === "percent" ? args.discount : money(args.discount),

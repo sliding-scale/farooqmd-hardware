@@ -1,7 +1,7 @@
 export const paymentMethods = [
   { value: "cash", label: "Cash" },
-  { value: "bank", label: "Bank" },
-  { value: "transfer", label: "Account transfer" },
+  { value: "bank", label: "Bank Transfer" },
+  { value: "transfer", label: "Account Transfer" },
 ] as const;
 
 export type PaymentMethod = (typeof paymentMethods)[number]["value"];
@@ -37,4 +37,17 @@ export const purchaseReturnReasons = ["Damaged", "Wrong item", "Defective", "Oth
 
 export function purchaseRefundLabel(value: string) {
   return purchaseRefundMethods.find((item) => item.value === value)?.label ?? "—";
+}
+
+export type BankOption = { key: string; bankName: string; accountTitle: string; accountNumber: string };
+
+export function bankOptionLabel(option: BankOption) {
+  const parts = [option.bankName];
+  if (option.accountTitle) parts.push(option.accountTitle);
+  if (option.accountNumber) parts.push(`••${option.accountNumber.slice(-4)}`);
+  return parts.join(" · ");
+}
+
+export function priceListLabel(value: string | undefined) {
+  return value === "wholesale" ? "Wholesale" : "Retail";
 }

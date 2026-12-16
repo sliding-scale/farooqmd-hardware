@@ -23,6 +23,8 @@ export type BankAccount = {
 
 export type FinanceOverview = {
   banks: BankAccount[];
+  /** Bank or transfer sales made when no matching bank account existed. */
+  unassignedBank: BankAccount | null;
   totalInBanks: number;
   cash: {
     openingAmount: number;

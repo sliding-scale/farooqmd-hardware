@@ -1,6 +1,17 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
 import { walkInParty } from "./parties.mjs";
-import { detailLines, itemLabel, linesOf, money, nextCode, positive, roundQty, statusFor } from "./shared.mjs";
+import {
+  bankOptions,
+  detailLines,
+  itemLabel,
+  linesOf,
+  money,
+  nextCode,
+  positive,
+  resolveBankAccount,
+  roundQty,
+  statusFor,
+} from "./shared.mjs";
 
 function sellLines(invoiceId, date, lines) {
   if (!lines?.length) throw new Error("Add at least one product.");
@@ -122,6 +133,9 @@ export const queries = {
       .reduce((sum, row) => sum + row.total, 0);
     return Math.round((party.openingBalance + owed - returned) * 100) / 100;
   },
+  "invoices:bankOptions"() {
+    return bankOptions();
+  },
   "invoices:ledger"() {
     const invoices = all("invoices");
     const payments = all("payments");
@@ -135,11 +149,14 @@ export const queries = {
           kind: "invoice",
           number: invoice.number,
           date: invoice.date,
+          createdAt: invoice._creationTime ?? 0,
           source: invoice.source,
+          priceList: invoice.priceList ?? "retail",
           customerName: get("parties", invoice.customerId)?.name ?? "Unknown",
           items: itemLabel(lines.map((line) => line.name)),
           amount: invoice.total,
           status: invoice.status === "paid" ? "paid" : "unpaid",
+          due: Math.max(0, Math.round((invoice.total - invoice.amountPaid) * 100) / 100),
           lines,
           refundMethod: "",
           notes: "",
@@ -152,10 +169,14 @@ export const queries = {
         kind: "payment",
         number: payment.number ?? "Payment",
         date: payment.date,
+        createdAt: payment._creationTime ?? 0,
+        source: undefined,
+        priceList: undefined,
         customerName: get("parties", payment.partyId)?.name ?? "Unknown",
         items: "—",
         amount: payment.amount,
         status: "paid",
+        due: 0,
         lines: [],
         refundMethod: "",
         notes: "",
@@ -169,10 +190,14 @@ export const queries = {
           kind: "return",
           number: row.number,
           date: row.date,
+          createdAt: row._creationTime ?? 0,
+          source: undefined,
+          priceList: undefined,
           customerName: get("parties", row.customerId)?.name ?? "Unknown",
           items: itemLabel(lines.map((line) => line.name)),
           amount: row.total,
           status: "none",
+          due: 0,
           lines,
           refundMethod: row.refundMethod ?? "",
           notes: row.notes ?? "",
@@ -180,7 +205,7 @@ export const queries = {
           note: "",
         };
       }),
-    ].sort((a, b) => b.date - a.date || String(b.number).localeCompare(String(a.number)));
+    ].sort((a, b) => (b.createdAt || b.date) - (a.createdAt || a.date) || b.date - a.date);
     const itemsSold = all("invoiceLines").reduce((sum, line) => sum + line.qty, 0);
     return {
       rows,
@@ -205,6 +230,7 @@ export const mutations = {
       throw new Error("Another invoice already uses this number.");
     }
     const source = args.source ?? "invoice";
+    const bankAccount = resolveBankAccount(args.paymentMethod, args.bankAccount);
     const id = insert("invoices", {
       number,
       customerId: customer._id,
@@ -215,7 +241,8 @@ export const mutations = {
       amountPaid: 0,
       billingAddress: args.billingAddress?.trim() || undefined,
       paymentMethod: args.paymentMethod,
-      priceList: args.priceList,
+      bankAccount,
+      priceList: args.priceList ?? "retail",
       otherCharges: money(args.otherCharges, "Amount"),
       discount: args.discountMode === "percent" ? args.discount : money(args.discount, "Amount"),
       discountMode: args.discountMode,
@@ -226,7 +253,10 @@ export const mutations = {
     const { total: subtotal, touched } = sellLines(id, args.date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
     if (source === "pos") {
-      patch("invoices", id, { total, status: "paid", amountPaid: total });
+      // POS: cash received below the total leaves the rest owing on the invoice.
+      const cash = args.cashReceived === undefined ? undefined : money(args.cashReceived, "Amount");
+      const paid = cash === undefined ? total : Math.min(total, cash);
+      patch("invoices", id, { total, amountPaid: paid, status: paid + 0.001 < total ? "unpaid" : "paid" });
     } else {
       const paid = args.amountPaid === undefined ? 0 : money(args.amountPaid, "Amount");
       if (paid - total > 0.001) throw new Error("Paid amount is more than this bill.");
@@ -243,7 +273,7 @@ export const mutations = {
         }, { dirty: 0 });
       }
     }
-    enqueue("invoices:create", args, id, touched);
+    enqueue("invoices:create", { ...args, bankAccount }, id, touched);
     return id;
   },
   "invoices:update"(args) {
@@ -255,6 +285,7 @@ export const mutations = {
     if (all("invoices").some((row) => row._id !== args.id && row.number.toLowerCase() === number.toLowerCase())) {
       throw new Error("Another invoice already uses this number.");
     }
+    const bankAccount = resolveBankAccount(args.paymentMethod, args.bankAccount, invoice.bankAccount);
     const restored = restoreInvoice(args.id);
     const { total: subtotal, touched } = sellLines(args.id, args.date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
@@ -267,14 +298,15 @@ export const mutations = {
       status: statusFor(total, invoice.amountPaid),
       billingAddress: args.billingAddress?.trim() || undefined,
       paymentMethod: args.paymentMethod,
-      priceList: args.priceList,
+      bankAccount,
+      priceList: args.priceList ?? "retail",
       otherCharges: money(args.otherCharges, "Amount"),
       discount: args.discountMode === "percent" ? args.discount : money(args.discount, "Amount"),
       discountMode: args.discountMode,
       notes: args.notes?.trim() || undefined,
       invoiceMessage: args.invoiceMessage?.trim() || undefined,
     });
-    enqueue("invoices:update", args, args.id, [...restored, ...touched]);
+    enqueue("invoices:update", { ...args, bankAccount }, args.id, [...restored, ...touched]);
     return null;
   },
   "invoices:markPaid"(args) {

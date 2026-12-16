@@ -114,4 +114,34 @@ body {
     width: 100%;
     background: white;
   }
+
+  /* POS receipts print on an 80mm roll; the page height is set just before printing. */
+  .receipt-sheet,
+  .receipt-sheet * {
+    visibility: visible;
+  }
+
+  body:has(.receipt-print-root) > :not(.receipt-print-root) {
+    display: none !important;
+  }
+
+  .receipt-print-root {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: none !important;
+  }
+
+  .receipt-print-root .receipt-actions {
+    display: none !important;
+  }
+
+  .receipt-sheet {
+    page: receipt;
+    width: 72mm;
+    margin: 0 4mm !important;
+    padding: 2mm 0 !important;
+    box-shadow: none !important;
+  }
 }

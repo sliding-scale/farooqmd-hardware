@@ -1,4 +1,5 @@
 import { all, get, insert, patch, remove } from "../db.mjs";
+import { bankKey } from "./shared.mjs";
 
 function roundMoney(value) {
   return Math.round(Number(value) * 100) / 100;
@@ -67,7 +68,19 @@ function sortEntries(rows) {
   return rows.sort((a, b) => b.date - a.date || String(b.id).localeCompare(String(a.id)));
 }
 
+// Bank or transfer money that is not in a named account. It can be moved like any bank account.
+export const UNASSIGNED = "unassigned";
+const unassignedAccount = {
+  _id: UNASSIGNED,
+  bankName: "Unassigned bank deposits",
+  accountTitle: "",
+  accountNumber: "",
+  openingBalance: 0,
+  asOfDate: 0,
+};
+
 function bankById(accounts, id) {
+  if (id === UNASSIGNED) return unassignedAccount;
   return accounts.find((account) => account._id === id);
 }
 
@@ -167,19 +180,53 @@ function bankPaymentEntries(account, accounts, payments) {
   return rows;
 }
 
+function paidIntoBank(invoice) {
+  return Boolean(invoice?.paymentMethod) && invoice.paymentMethod !== "cash";
+}
+
+// Sales paid by bank or transfer, grouped by the account they went into; "unassigned" when no account matches.
+function bankSaleBuckets(accounts, invoices, payments) {
+  const byKey = new Map(accounts.map((account) => [bankKey(account), account]));
+  const buckets = new Map();
+  function add(invoice, row) {
+    const account = byKey.get(invoice.bankAccount ?? "") ?? null;
+    if (account && !onOrAfter(row.date, account.asOfDate)) return;
+    const id = account?._id ?? "unassigned";
+    if (!buckets.has(id)) buckets.set(id, []);
+    buckets.get(id).push(row);
+  }
+  const invoicesById = new Map(invoices.map((invoice) => [invoice._id, invoice]));
+  for (const invoice of invoices) {
+    if (invoice.source !== "pos" || !paidIntoBank(invoice)) continue;
+    const taken = invoice.cashReceived === undefined ? invoice.total : Math.min(invoice.total, invoice.cashReceived);
+    if (!(taken > 0)) continue;
+    add(invoice, entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, taken));
+  }
+  for (const payment of payments) {
+    if (payment.direction !== "in" || !payment.invoiceId || payment.note === "POS sale") continue;
+    const invoice = invoicesById.get(payment.invoiceId);
+    if (!paidIntoBank(invoice)) continue;
+    // A payment that names its own bank is already counted by bankPaymentEntries.
+    if (payment.method && payment.method !== "cash" && matchedAccount(accounts, payment.bankName)) continue;
+    add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
+  }
+  return buckets;
+}
+
 function cashEntries(book, accounts, moves) {
   const rows = [];
   for (const invoice of all("invoices")) {
     if (invoice.source !== "pos") continue;
     if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
-    if (!(invoice.total > 0) || !onOrAfter(invoice.date, book.asOfDate)) continue;
-    rows.push(entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, invoice.total));
+    const taken = invoice.cashReceived === undefined ? invoice.total : Math.min(invoice.total, invoice.cashReceived);
+    if (!(taken > 0) || !onOrAfter(invoice.date, book.asOfDate)) continue;
+    rows.push(entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, taken));
   }
   for (const payment of all("payments")) {
     if (!onOrAfter(payment.date, book.asOfDate)) continue;
     if (payment.direction === "in" && payment.invoiceId) {
       const invoice = get("invoices", payment.invoiceId);
-      if (!invoice || invoice.source === "pos") continue;
+      if (!invoice || payment.note === "POS sale") continue;
       if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
       rows.push(entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
       continue;
@@ -274,6 +321,7 @@ function totals(rows) {
 }
 
 function requireBank(id) {
+  if (id === UNASSIGNED) return unassignedAccount;
   const account = get("bankAccounts", id);
   if (!account) throw new Error("That bank account is no longer on the list.");
   return account;
@@ -290,43 +338,88 @@ function saveMove(fields) {
   );
 }
 
+function buildOverview() {
+  const accounts = all("bankAccounts").sort(
+    (a, b) => a.bankName.localeCompare(b.bankName) || (a.accountTitle ?? "").localeCompare(b.accountTitle ?? ""),
+  );
+  const moves = all("financeMoves");
+  const payments = all("payments");
+  const sales = bankSaleBuckets(accounts, all("invoices"), payments);
+  const banks = accounts.map((account) => {
+    const transactions = sortEntries([
+      ...moves.map((move) => bankMoveEntry(account, move, accounts)).filter(Boolean),
+      ...bankPaymentEntries(account, accounts, payments),
+      ...(sales.get(account._id) ?? []),
+    ]);
+    const currentBalance = roundMoney(account.openingBalance + transactions.reduce((sum, row) => sum + row.amount, 0));
+    return {
+      id: account._id,
+      bankName: account.bankName,
+      accountTitle: account.accountTitle ?? "",
+      accountNumber: account.accountNumber ?? "",
+      openingBalance: account.openingBalance,
+      asOfDate: account.asOfDate,
+      currentBalance,
+      transactions,
+    };
+  });
+  const unassigned = sortEntries([
+    ...(sales.get(UNASSIGNED) ?? []),
+    ...moves.map((move) => bankMoveEntry(unassignedAccount, move, accounts)).filter(Boolean),
+  ]);
+  const unassignedBank =
+    unassigned.length === 0
+      ? null
+      : {
+          id: UNASSIGNED,
+          bankName: unassignedAccount.bankName,
+          accountTitle: "",
+          accountNumber: "",
+          openingBalance: 0,
+          asOfDate: 0,
+          currentBalance: roundMoney(unassigned.reduce((sum, row) => sum + row.amount, 0)),
+          transactions: unassigned,
+        };
+  const book = cashBook();
+  const transactions = cashEntries(book, accounts, moves);
+  const { totalIn, totalOut } = totals(transactions);
+  return {
+    banks,
+    unassignedBank,
+    totalInBanks: roundMoney(
+      banks.reduce((sum, bank) => sum + bank.currentBalance, 0) + (unassignedBank?.currentBalance ?? 0),
+    ),
+    cash: {
+      openingAmount: book.openingAmount,
+      asOfDate: book.asOfDate,
+      currentBalance: roundMoney(book.openingAmount + totalIn - totalOut),
+      totalIn,
+      totalOut,
+      transactions,
+    },
+  };
+}
+
+// Money can only leave an account or the cash drawer if it is there.
+function requireFunds(source, amount) {
+  const overview = buildOverview();
+  if (source === "cash") {
+    if (amount - overview.cash.currentBalance > 0.001) {
+      throw new Error(`Cash in hand is only ${overview.cash.currentBalance.toFixed(2)}.`);
+    }
+    return;
+  }
+  const account = source === UNASSIGNED ? overview.unassignedBank : overview.banks.find((bank) => bank.id === source);
+  const balance = account?.currentBalance ?? 0;
+  if (amount - balance > 0.001) {
+    const name = account?.bankName ?? unassignedAccount.bankName;
+    throw new Error(`${name} only has ${balance.toFixed(2)}.`);
+  }
+}
+
 export const queries = {
   "finance:overview"() {
-    const accounts = all("bankAccounts").sort((a, b) => a.bankName.localeCompare(b.bankName) || a.accountTitle.localeCompare(b.accountTitle));
-    const moves = all("financeMoves");
-    const payments = all("payments");
-    const banks = accounts.map((account) => {
-      const transactions = sortEntries([
-        ...moves.map((move) => bankMoveEntry(account, move, accounts)).filter(Boolean),
-        ...bankPaymentEntries(account, accounts, payments),
-      ]);
-      const currentBalance = roundMoney(account.openingBalance + transactions.reduce((sum, row) => sum + row.amount, 0));
-      return {
-        id: account._id,
-        bankName: account.bankName,
-        accountTitle: account.accountTitle ?? "",
-        accountNumber: account.accountNumber ?? "",
-        openingBalance: account.openingBalance,
-        asOfDate: account.asOfDate,
-        currentBalance,
-        transactions,
-      };
-    });
-    const book = cashBook();
-    const transactions = cashEntries(book, accounts, moves);
-    const { totalIn, totalOut } = totals(transactions);
-    return {
-      banks,
-      totalInBanks: roundMoney(banks.reduce((sum, bank) => sum + bank.currentBalance, 0)),
-      cash: {
-        openingAmount: book.openingAmount,
-        asOfDate: book.asOfDate,
-        currentBalance: roundMoney(book.openingAmount + totalIn - totalOut),
-        totalIn,
-        totalOut,
-        transactions,
-      },
-    };
+    return buildOverview();
   },
 };
 
@@ -368,11 +461,13 @@ export const mutations = {
   "finance:adjustCash"(args) {
     const direction = args.direction === "out" ? "out" : args.direction === "in" ? "in" : "";
     if (!direction) throw new Error("Choose add cash or reduce cash.");
+    const amount = positiveAmount(args.amount);
+    if (direction === "out") requireFunds("cash", amount);
     saveMove({
       date: requireDate(args.date),
       kind: "cash_adjust",
       direction,
-      amount: positiveAmount(args.amount),
+      amount,
       description: args.description,
     });
     return null;
@@ -381,11 +476,13 @@ export const mutations = {
     requireBank(args.accountId);
     const direction = args.direction === "out" ? "out" : args.direction === "in" ? "in" : "";
     if (!direction) throw new Error("Choose add or reduce.");
+    const amount = positiveAmount(args.amount);
+    if (direction === "out") requireFunds(args.accountId, amount);
     saveMove({
       date: requireDate(args.date),
       kind: "bank_adjust",
       direction,
-      amount: positiveAmount(args.amount),
+      amount,
       accountId: args.accountId,
       description: args.description,
     });
@@ -397,6 +494,7 @@ export const mutations = {
     const date = requireDate(args.date);
     if (kind === "bank_to_cash" || kind === "cash_to_bank") {
       requireBank(args.accountId);
+      requireFunds(kind === "bank_to_cash" ? args.accountId : "cash", amount);
       saveMove({ date, kind, amount, accountId: args.accountId, description: args.description, direction: "out" });
       return null;
     }
@@ -404,6 +502,7 @@ export const mutations = {
     requireBank(args.accountId);
     requireBank(args.counterAccountId);
     if (args.accountId === args.counterAccountId) throw new Error("Choose two different bank accounts.");
+    requireFunds(args.accountId, amount);
     saveMove({
       date,
       kind,
