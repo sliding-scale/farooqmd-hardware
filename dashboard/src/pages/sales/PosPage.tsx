@@ -770,7 +770,7 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
         </div>
         {receipt.bankPaid !== undefined ? (
           <>
-            <Row label={`Bank${receipt.bankLabel ? ` (${receipt.bankLabel})` : ""}`} value={formatMoney(bank)} />
+            <Row label="Paid by bank" value={formatMoney(bank)} />
             <Row label="Cash" value={formatMoney(cashTaken)} />
             {cashGiven !== null && cashGiven !== cashTaken ? (
               <Row label="Cash received" value={formatMoney(cashGiven)} />

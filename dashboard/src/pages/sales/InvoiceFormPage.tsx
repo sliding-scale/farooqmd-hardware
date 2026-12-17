@@ -181,7 +181,6 @@ export function InvoiceFormPage() {
   const paidTotal = Math.round((paidCash + paidBank) * 100) / 100;
   const splitKey = active.bankAccount || (bankAccounts ?? [])[0]?.key || "";
   const splitOption = (bankAccounts ?? []).find((option: BankOption) => option.key === splitKey);
-  const splitAccountLabel = splitOption ? bankOptionLabel(splitOption) : splitKey ? "Bank" : unassignedBankLabel;
   const dueBefore = user.role === "admin" && !active.walkIn ? (previousDue ?? 0) : 0;
   const remaining = Math.round((dueBefore + bill - paidTotal) * 100) / 100;
   const itemCount = active.lines.filter((line) => line.productId).length;
@@ -398,7 +397,7 @@ export function InvoiceFormPage() {
             {split ? (
               <>
                 <div className="flex justify-between gap-3">
-                  <dt>Paid by bank ({splitAccountLabel})</dt>
+                  <dt>Paid by bank</dt>
                   <dd>{formatMoney(paidBank)}</dd>
                 </div>
                 <div className="flex justify-between">
