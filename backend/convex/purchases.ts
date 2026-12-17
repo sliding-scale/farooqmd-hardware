@@ -4,6 +4,8 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 
 const orderStatus = v.union(v.literal("pending"), v.literal("received"));
+const payMethod = v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"));
+type PayMethod = "cash" | "bank" | "transfer";
 
 const lineArg = v.object({
   productId: v.id("products"),
@@ -22,7 +24,16 @@ const purchaseFields = {
   memo: v.string(),
   lines: v.array(lineArg),
   payNow: v.optional(v.number()),
+  // How the amount paid with the order was paid; a bank name ties it to a bank account.
+  payMethod: v.optional(payMethod),
+  payBankName: v.optional(v.string()),
 };
+
+function readPayMethod(args: { payMethod?: PayMethod; payBankName?: string }) {
+  const method = args.payMethod ?? "cash";
+  const bankName = method === "cash" ? undefined : (args.payBankName ?? "").trim() || undefined;
+  return { method, bankName };
+}
 
 function roundQty(value: number) {
   return Math.round(value * 1000) / 1000;
@@ -77,6 +88,7 @@ async function payWithOrder(
   vendorId: Id<"parties">,
   date: number,
   amount: number,
+  how: { method: PayMethod; bankName?: string },
 ) {
   if (amount <= 0) return;
   await ctx.db.insert("payments", {
@@ -87,7 +99,8 @@ async function payWithOrder(
     date,
     purchaseId,
     note: "Paid with purchase order",
-    method: "cash",
+    method: how.method,
+    bankName: how.bankName,
     clearanceStatus: "cleared",
   });
 }
@@ -333,7 +346,7 @@ export const create = mutation({
     });
     const total = await writeLines(ctx, purchaseId, date, args.lines, false, true);
     const paid = readPayNow(args.payNow, total);
-    await payWithOrder(ctx, purchaseId, vendor._id, date, paid);
+    await payWithOrder(ctx, purchaseId, vendor._id, date, paid, readPayMethod(args));
     await ctx.db.patch(purchaseId, { total, amountPaid: paid, status: paymentStatus(total, paid) });
     return purchaseId;
   },
@@ -357,7 +370,7 @@ export const update = mutation({
       true,
     );
     const paid = readPayNow(args.payNow, Math.max(0, roundMoney(total - purchase.amountPaid)));
-    await payWithOrder(ctx, purchase._id, vendor._id, date, paid);
+    await payWithOrder(ctx, purchase._id, vendor._id, date, paid, readPayMethod(args));
     const amountPaid = roundMoney(purchase.amountPaid + paid);
     await ctx.db.patch(purchase._id, {
       number,

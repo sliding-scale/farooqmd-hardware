@@ -12,7 +12,14 @@ const genericUnits = ["Piece", "Box", "Kg", "Meter"];
 const fieldClass =
   "mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400";
 
-export function AddProductModal({ onClose }: { onClose: () => void }) {
+export function AddProductModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  // Called with the new product's id after it is saved, before the modal closes.
+  onCreated?: (productId: Id<"products">) => void;
+}) {
   const categories = useQuery(api.categories.list);
   const brands = useQuery(api.brands.list);
   const nextCode = useQuery(api.products.suggestSku);
@@ -111,7 +118,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     setSaving(true);
     setError("");
     try {
-      await create({
+      const productId = await create({
         name,
         sku: sku.trim(),
         categoryId: categoryId as Id<"categories">,
@@ -123,6 +130,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
         costPrice: cost,
         salePrice: sale,
       });
+      onCreated?.(productId as Id<"products">);
       onClose();
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this product."));

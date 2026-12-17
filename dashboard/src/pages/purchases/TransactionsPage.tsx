@@ -187,7 +187,7 @@ export function TransactionsPage() {
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
         <SlideTable>
-          <table className="w-full min-w-[980px] text-sm">
+          <table className="w-full min-w-[1120px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Date</th>
@@ -196,21 +196,22 @@ export function TransactionsPage() {
                 <th className="px-4 py-3 font-medium">Ref #</th>
                 <th className="px-4 py-3 font-medium">Bank</th>
                 <th className="px-4 py-3 font-medium">Payment date</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 text-right font-medium">Amount</th>
+                <th className="px-4 py-3 font-medium">Payment status</th>
+                <th className="px-4 py-3 font-medium">Bill status</th>
+                <th className="px-4 py-3 text-right font-medium">Amount paid</th>
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-16 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-16 text-center text-slate-500">
                     Loading transactions...
                   </td>
                 </tr>
               ) : visible.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-16 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-16 text-center text-slate-500">
                     {rows.length === 0 ? "No vendor payments yet." : "Nothing matches these filters."}
                   </td>
                 </tr>
@@ -241,7 +242,25 @@ export function TransactionsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right font-medium text-slate-800">{formatMoney(row.amount)}</td>
+                    <td className="px-4 py-3">
+                      {row.billOpen === null || row.billOpen === undefined ? (
+                        <span className="text-slate-400">—</span>
+                      ) : row.billOpen > 0.001 ? (
+                        <span className="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-rose-700">
+                          Partial · {formatMoney(row.billOpen)} due
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-emerald-700">
+                          Paid in full
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <span className="font-medium text-slate-800">{formatMoney(row.amount)}</span>
+                      {row.billTotal !== null && row.billTotal !== undefined && row.billTotal - row.amount > 0.001 ? (
+                        <span className="block text-xs text-slate-400">of {formatMoney(row.billTotal)}</span>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-3">
                       <RowMenu
                         label={`Actions for ${row.number || row.vendorName}`}
