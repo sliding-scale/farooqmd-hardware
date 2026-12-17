@@ -254,7 +254,7 @@ export function PosPage() {
       paymentLabel: chosenPaymentLabel,
       cashReceived,
       bankPaid: split ? bankPart : undefined,
-      bankLabel: split ? (splitOption ? bankOptionLabel(splitOption) : unassignedBankLabel) : undefined,
+      bankLabel: split && splitOption ? bankOptionLabel(splitOption) : undefined,
       lines,
       otherCharges,
       notes,
