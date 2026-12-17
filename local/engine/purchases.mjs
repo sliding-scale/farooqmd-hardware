@@ -56,7 +56,16 @@ function readPayNow(value, open) {
   return amount;
 }
 
-function payWithOrder(purchaseId, vendorId, date, amount) {
+const payMethods = ["cash", "bank", "transfer"];
+
+function readPayMethod(args) {
+  const method = args.payMethod ?? "cash";
+  if (!payMethods.includes(method)) throw new Error("Choose a payment method.");
+  const bankName = method === "cash" ? undefined : String(args.payBankName ?? "").trim() || undefined;
+  return { method, bankName };
+}
+
+function payWithOrder(purchaseId, vendorId, date, amount, how) {
   if (amount <= 0) return;
   insert("payments", {
     number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
@@ -66,7 +75,8 @@ function payWithOrder(purchaseId, vendorId, date, amount) {
     date,
     purchaseId,
     note: "Paid with purchase order",
-    method: "cash",
+    method: how.method,
+    bankName: how.bankName,
     clearanceStatus: "cleared",
   }, { dirty: 0 });
 }
@@ -171,7 +181,7 @@ export const mutations = {
     const { total, ready } = writeLines(id, args.lines);
     const touched = receiveLines(id, args.date, ready);
     const paid = readPayNow(args.payNow, total);
-    payWithOrder(id, vendor._id, args.date, paid);
+    payWithOrder(id, vendor._id, args.date, paid, readPayMethod(args));
     patch("purchases", id, { total, amountPaid: paid, status: statusFor(total, paid) });
     enqueue("purchases:create", args, id, touched);
     return id;
@@ -192,7 +202,7 @@ export const mutations = {
     const { total, ready } = writeLines(purchase._id, args.lines ?? []);
     const touched = receiveLines(purchase._id, args.date, ready);
     const paid = readPayNow(args.payNow, Math.max(0, Math.round((total - purchase.amountPaid) * 100) / 100));
-    payWithOrder(purchase._id, vendor._id, args.date, paid);
+    payWithOrder(purchase._id, vendor._id, args.date, paid, readPayMethod(args));
     const amountPaid = Math.round((purchase.amountPaid + paid) * 100) / 100;
     patch("purchases", purchase._id, {
       number,

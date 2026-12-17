@@ -142,6 +142,7 @@ export const mutations = {
       date: args.date,
       total,
       refundMethod: args.refundMethod,
+      bankName: args.refundMethod === "transfer" || args.refundMethod === "bank" ? args.bankName?.trim() || undefined : undefined,
       notes: args.notes?.trim() || undefined,
     });
     for (const line of prepared) {

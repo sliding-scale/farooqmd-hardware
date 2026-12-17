@@ -51,7 +51,6 @@ export type BankOption = { key: string; bankName: string; accountTitle: string; 
 export function bankOptionLabel(option: BankOption) {
   const parts = [option.bankName];
   if (option.accountTitle) parts.push(option.accountTitle);
-  if (option.accountNumber) parts.push(`••${option.accountNumber.slice(-4)}`);
   return parts.join(" · ");
 }
 

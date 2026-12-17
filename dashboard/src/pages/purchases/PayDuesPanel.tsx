@@ -7,6 +7,8 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, lineAmount, todayInput } from "../sales/format";
 import { paymentMethods, type PaymentMethod } from "../sales/options";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
@@ -31,6 +33,7 @@ export function PayDuesPanel() {
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayInput());
   const [method, setMethod] = useState<PaymentMethod>("cash");
+  const bankChoice = useBankChoice();
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -150,7 +153,7 @@ export function PayDuesPanel() {
         date: millis,
         method,
         reference: "",
-        bankName: "",
+        bankName: method === "cash" ? "" : bankChoice.bankName,
         status: "cleared",
         note: note.trim() || "Dues payment",
         lines: paymentLines,
@@ -215,6 +218,7 @@ export function PayDuesPanel() {
                 ))}
               </select>
             </label>
+            {method !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
             <label className="block">
               <span className="text-xs font-medium tracking-wide text-slate-500">Note</span>
               <input

@@ -1,13 +1,18 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { useAuth } from "../../lib/auth";
-import { Plus, Trash2 } from "lucide-react";
+import { PackagePlus, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, lineAmount, millisToInput, todayInput } from "../sales/format";
 import { PayDuesPanel } from "./PayDuesPanel";
+import { ProductPicker } from "../../components/ProductPicker";
+import { AddProductModal } from "../products/AddProductModal";
+import { paymentLabel, paymentMethods, type PaymentMethod } from "../sales/options";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 
 type OrderStatus = "pending" | "received";
 
@@ -30,6 +35,7 @@ type FormState = {
   supplierMessage: string;
   memo: string;
   paidNow: string;
+  payMethod: PaymentMethod;
   lines: LineDraft[];
   next: number;
 };
@@ -50,6 +56,7 @@ function emptyForm(): FormState {
     supplierMessage: "",
     memo: "",
     paidNow: "",
+    payMethod: "cash",
     lines: [blankLine("line-1")],
     next: 2,
   };
@@ -105,6 +112,7 @@ function PurchaseOrderForm() {
   const suggested = useQuery(api.purchases.suggestNumber);
   const parties = useQuery(api.parties.list);
   const products = useQuery(api.products.list);
+  const bankChoice = useBankChoice();
   const createPurchase = useMutation(api.purchases.create);
   const updatePurchase = useMutation(api.purchases.update);
   const navigate = useNavigate();
@@ -112,6 +120,9 @@ function PurchaseOrderForm() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [addingProduct, setAddingProduct] = useState(false);
+  // A product just created here; it is put on a line once the product list includes it.
+  const [newProductId, setNewProductId] = useState("");
 
   if (purchase && form.key !== purchase._id) {
     setForm({
@@ -125,6 +136,7 @@ function PurchaseOrderForm() {
       supplierMessage: purchase.supplierMessage ?? "",
       memo: purchase.memo ?? "",
       paidNow: "",
+      payMethod: "cash",
       lines: purchase.lines.length
         ? purchase.lines.map((line, index) => ({
             key: `${purchase._id}-${index}`,
@@ -157,6 +169,26 @@ function PurchaseOrderForm() {
   const enteredPaid = Number(form.paidNow || 0);
   const payNow = form.orderStatus === "received" ? openAmount : enteredPaid;
   const remaining = Number.isFinite(payNow) ? Math.max(0, Math.round((openAmount - payNow) * 100) / 100) : openAmount;
+
+  if (newProductId && productOptions.some((item) => item._id === newProductId)) {
+    const productId = newProductId;
+    const cost = String(productOptions.find((item) => item._id === productId)?.costPrice ?? "");
+    setNewProductId("");
+    setForm((current) => {
+      const empty = current.lines.find((line) => !line.productId);
+      if (empty) {
+        return {
+          ...current,
+          lines: current.lines.map((line) => (line.key === empty.key ? { ...line, productId, cost } : line)),
+        };
+      }
+      return {
+        ...current,
+        next: current.next + 1,
+        lines: [...current.lines, { ...blankLine(`line-${current.next}`), productId, cost }],
+      };
+    });
+  }
 
   function patchLine(key: string, patch: Partial<LineDraft>) {
     setForm((current) => ({
@@ -220,6 +252,8 @@ function PurchaseOrderForm() {
       supplierMessage: form.supplierMessage,
       memo: form.memo,
       payNow: Math.round(payNow * 100) / 100,
+      payMethod: form.payMethod,
+      payBankName: form.payMethod !== "cash" ? bankChoice.bankName || undefined : undefined,
       lines: lines.map((line) => ({
         productId: line.productId as Id<"products">,
         description: line.description,
@@ -331,19 +365,11 @@ function PurchaseOrderForm() {
                   {form.lines.map((line) => (
                     <tr key={line.key} className="border-t border-slate-100">
                       <td className="px-4 py-2">
-                        <select
-                          aria-label="Product"
+                        <ProductPicker
                           value={line.productId}
-                          onChange={(event) => chooseProduct(line.key, event.target.value)}
-                          className="h-9 w-full min-w-40 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
-                        >
-                          <option value="">Add product</option>
-                          {productOptions.map((product) => (
-                            <option key={product._id} value={product._id}>
-                              {product.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={productOptions}
+                          onChange={(productId) => chooseProduct(line.key, productId)}
+                        />
                       </td>
                       <td className="px-4 py-2">
                         <input
@@ -419,6 +445,14 @@ function PurchaseOrderForm() {
               >
                 Clear all
               </button>
+              <button
+                type="button"
+                onClick={() => setAddingProduct(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e4bb8] px-3 py-1.5 text-sm font-medium text-[#1e4bb8] hover:bg-blue-50"
+              >
+                <PackagePlus className="size-4" />
+                Add product
+              </button>
             </div>
           </div>
 
@@ -490,6 +524,24 @@ function PurchaseOrderForm() {
               </div>
             </div>
             <div className="mt-3 space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm">
+              <label className="block">
+                <span className="text-xs font-medium tracking-wide text-slate-500">Payment method</span>
+                <select
+                  aria-label="Payment method"
+                  value={form.payMethod}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, payMethod: event.target.value as PaymentMethod }))
+                  }
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+                >
+                  {paymentMethods.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {form.payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
               {alreadyPaid > 0 ? (
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Already paid</span>
@@ -523,8 +575,8 @@ function PurchaseOrderForm() {
             </div>
             <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
               {form.orderStatus === "received"
-                ? "Stock is added and the full bill is recorded as paid."
-                : "Stock is added. Any amount paid is recorded as a payment to the vendor; the rest stays as dues."}
+                ? `Stock is added and the full bill is recorded as paid by ${paymentLabel(form.payMethod).toLowerCase()}.`
+                : `Stock is added. Any amount paid is recorded as a ${paymentLabel(form.payMethod).toLowerCase()} payment to the vendor; the rest stays as dues.`}
             </p>
             {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
             <button
@@ -538,6 +590,9 @@ function PurchaseOrderForm() {
           </section>
         </div>
       </div>
+      {addingProduct ? (
+        <AddProductModal onClose={() => setAddingProduct(false)} onCreated={(productId) => setNewProductId(productId)} />
+      ) : null}
     </div>
   );
 }

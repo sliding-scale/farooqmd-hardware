@@ -241,6 +241,7 @@ export const create = mutation({
     invoiceId: v.optional(v.id("invoices")),
     date: v.number(),
     refundMethod,
+    bankName: v.optional(v.string()),
     notes: v.string(),
     lines: v.array(lineArg),
   },
@@ -287,6 +288,7 @@ export const create = mutation({
       date: args.date,
       total,
       refundMethod: args.refundMethod,
+      bankName: args.refundMethod === "transfer" ? args.bankName?.trim() || undefined : undefined,
       notes: notes || undefined,
     });
     for (const line of prepared) {

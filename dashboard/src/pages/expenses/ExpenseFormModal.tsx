@@ -1,10 +1,12 @@
 import { api, useMutation } from "../../lib/localApi";
+import { usePaymentSource } from "../../components/bankChoice";
+import { PaymentSourceSelect } from "../../components/PaymentSourceSelect";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 import { InlineAddName } from "../../components/InlineAddName";
-import { paymentMethods, type PaymentMethod } from "./paymentMethods";
+import { type PaymentMethod } from "./paymentMethods";
 
 export type ExpenseDraft = {
   _id: Id<"expenses">;
@@ -12,6 +14,7 @@ export type ExpenseDraft = {
   categoryId: Id<"expenseCategories">;
   amount: number;
   paymentMethod: PaymentMethod;
+  bankName?: string;
   payee?: string;
   reference?: string;
   description?: string;
@@ -59,7 +62,7 @@ export function ExpenseFormModal({
   const [date, setDate] = useState(expense ? millisToInput(expense.date) : todayInput());
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
-  const [method, setMethod] = useState<PaymentMethod>(expense?.paymentMethod ?? "cash");
+  const source = usePaymentSource(expense ?? undefined);
   const [payee, setPayee] = useState(expense?.payee ?? "");
   const [reference, setReference] = useState(expense?.reference ?? "");
   const [description, setDescription] = useState(expense?.description ?? "");
@@ -94,7 +97,8 @@ export function ExpenseFormModal({
       date: dateInputToMillis(date),
       categoryId: categoryId as Id<"expenseCategories">,
       amount: value,
-      paymentMethod: method,
+      paymentMethod: source.method,
+      bankName: source.bankName,
       payee: payee.trim() || undefined,
       reference: reference.trim() || undefined,
       description: description.trim() || undefined,
@@ -181,18 +185,7 @@ export function ExpenseFormModal({
           </label>
           <label className="block text-sm font-medium text-slate-800">
             Payment method
-            <select
-              aria-label="Payment method"
-              value={method}
-              onChange={(event) => setMethod(event.target.value as PaymentMethod)}
-              className={fieldClass}
-            >
-              {paymentMethods.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+            <PaymentSourceSelect source={source} className={fieldClass} />
           </label>
           <label className="block text-sm font-medium text-slate-800">
             Payee

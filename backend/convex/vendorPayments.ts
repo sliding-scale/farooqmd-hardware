@@ -96,6 +96,8 @@ export const transactions = query({
           vendorId: payment.partyId,
           vendorName: party?.name ?? "Vendor",
           billNumber: purchase?.number ?? "",
+          billTotal: purchase ? purchase.total : null,
+          billOpen: purchase ? Math.max(0, roundMoney(purchase.total - purchase.amountPaid)) : null,
           method: payment.method ?? "cash",
           reference: payment.reference ?? "",
           bankName: payment.bankName ?? "",

@@ -8,6 +8,8 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, lineAmount, todayInput } from "./format";
 import { refundMethods, returnReasons, type RefundMethod } from "./options";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 
 type LineDraft = { key: string; productId: string; qty: string; rate: string; reason: string };
 
@@ -34,6 +36,7 @@ export function NewReturnPage() {
   const [bill, setBill] = useState("");
   const [date, setDate] = useState(() => todayInput());
   const [refundMethod, setRefundMethod] = useState<RefundMethod>("cash");
+  const bankChoice = useBankChoice();
   const [notes, setNotes] = useState("");
   const [lineState, setLineState] = useState({ key: "", next: 2, lines: [blankLine("line-1")] });
   const [saving, setSaving] = useState(false);
@@ -117,6 +120,7 @@ export function NewReturnPage() {
         invoiceId: context?.invoice?.id,
         date: when,
         refundMethod,
+        bankName: refundMethod === "transfer" ? bankChoice.bankName || undefined : undefined,
         notes,
         lines: filled.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -243,6 +247,15 @@ export function NewReturnPage() {
             ))}
           </select>
         </label>
+        {refundMethod === "transfer" ? (
+          <BankSelect
+            choice={bankChoice}
+            label="Refunded from bank"
+            className="block text-sm"
+            labelClassName="mb-1.5 block font-medium text-slate-700"
+            selectClassName="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+          />
+        ) : null}
         <label className="block text-sm sm:col-span-2">
           <span className="mb-1.5 block font-medium text-slate-700">Additional notes</span>
           <textarea

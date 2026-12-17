@@ -1,5 +1,7 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 import { useAuth } from "../../lib/auth";
 import { Search } from "lucide-react";
 import { useState } from "react";
@@ -64,6 +66,7 @@ export function MakePaymentPage() {
   const balanceReady = !vendorId || open != null;
   const after = (open?.balance ?? 0) - applied;
   const needsBank = draft.method !== "cash";
+  const bankChoice = useBankChoice();
 
   function setPayment(id: string, value: string, openBalance: number) {
     setDraft((current) => {
@@ -128,7 +131,7 @@ export function MakePaymentPage() {
         date,
         method: draft.method,
         reference: draft.reference,
-        bankName: draft.bankName,
+        bankName: needsBank ? bankChoice.bankName : "",
         status: draft.status,
         note: draft.note,
         lines,
@@ -232,16 +235,11 @@ export function MakePaymentPage() {
             </select>
           </label>
           {needsBank ? (
-            <label className="block">
-              <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Bank</span>
-              <input
-                aria-label="Bank"
-                value={draft.bankName}
-                onChange={(event) => setDraft((current) => ({ ...current, bankName: event.target.value }))}
-                placeholder="Bank name"
-                className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
-              />
-            </label>
+            <BankSelect
+              choice={bankChoice}
+              label="Bank"
+              labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
+            />
           ) : null}
         </div>
       </div>

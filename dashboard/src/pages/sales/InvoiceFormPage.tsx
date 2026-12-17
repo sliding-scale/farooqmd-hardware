@@ -1,12 +1,13 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { useAuth } from "../../lib/auth";
-import { Plus, Printer, Save, Trash2 } from "lucide-react";
+import { PackagePlus, Plus, Printer, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { PartyFormModal } from "../parties/PartyFormModal";
+import { AddProductModal } from "../products/AddProductModal";
 import { dateInputToMillis, errorMessage, formatDate, formatQty, lineAmount, millisToInput, todayInput } from "./format";
 import {
   bankOptionLabel,
@@ -107,6 +108,9 @@ export function InvoiceFormPage() {
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState<FormState | null>(null);
   const [addingParty, setAddingParty] = useState(false);
+  const [addingProduct, setAddingProduct] = useState(false);
+  // A product just created here; it is put on a line once the product list includes it.
+  const [newProductId, setNewProductId] = useState("");
 
   if (invoice && form.key !== invoice._id) {
     const savedBank = invoice.bankPaid ?? 0;
@@ -192,6 +196,27 @@ export function InvoiceFormPage() {
     const product = productOptions.find((item) => item._id === productId);
     if (!product) return "";
     return String(list === "wholesale" ? product.costPrice : product.salePrice);
+  }
+
+  if (newProductId && productOptions.some((item) => item._id === newProductId)) {
+    const productId = newProductId;
+    setNewProductId("");
+    setForm((current) => {
+      if (current.lines.some((line) => line.productId === productId)) return current;
+      const rate = rateFor(productId, current.priceList);
+      const empty = current.lines.find((line) => !line.productId);
+      if (empty) {
+        return {
+          ...current,
+          lines: current.lines.map((line) => (line.key === empty.key ? { ...line, productId, rate } : line)),
+        };
+      }
+      return {
+        ...current,
+        next: current.next + 1,
+        lines: [...current.lines, { ...blankLine(`line-${current.next}`), productId, rate }],
+      };
+    });
   }
 
   function updateLine(key: string, patch: Partial<LineDraft>) {
@@ -778,6 +803,14 @@ export function InvoiceFormPage() {
                 >
                   Clear all
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setAddingProduct(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e4bb8] px-3 py-1.5 text-sm font-medium text-[#1e4bb8] hover:bg-blue-50"
+                >
+                  <PackagePlus className="size-4" />
+                  Add product
+                </button>
               </div>
             </div>
 
@@ -946,6 +979,9 @@ export function InvoiceFormPage() {
         </div>
       )}
       {addingParty ? <PartyFormModal party={null} onClose={() => setAddingParty(false)} /> : null}
+      {addingProduct ? (
+        <AddProductModal onClose={() => setAddingProduct(false)} onCreated={(productId) => setNewProductId(productId)} />
+      ) : null}
     </div>
   );
 }
