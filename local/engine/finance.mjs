@@ -158,15 +158,25 @@ function matchedAccount(accounts, bankName) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-function bankPaymentEntries(account, accounts, payments) {
-  const rows = [];
+// Bank-side money that is not a sale: vendor and other payments, expenses and refunds paid by
+// bank or transfer. Each goes to the account its bank name points at, or to "unassigned".
+function bankOtherBuckets(accounts, payments) {
+  const buckets = new Map();
+  function add(bankName, row) {
+    const account = matchedAccount(accounts, bankName);
+    if (account && !onOrAfter(row.date, account.asOfDate)) return;
+    const id = account?._id ?? UNASSIGNED;
+    if (!buckets.has(id)) buckets.set(id, []);
+    buckets.get(id).push(row);
+  }
   for (const payment of payments) {
     const method = payment.method ?? (payment.invoiceId ? "" : "cash");
     if (method === "cash" || method === "") continue;
-    const owner = matchedAccount(accounts, payment.bankName);
-    if (!owner || owner._id !== account._id || !onOrAfter(payment.date, account.asOfDate)) continue;
+    // An invoice payment with no named account is counted with the invoice's sales.
+    if (payment.invoiceId && !matchedAccount(accounts, payment.bankName)) continue;
     const incoming = payment.direction !== "out";
-    rows.push(
+    add(
+      payment.bankName,
       entry(
         `pay:${payment._id}`,
         payment.date,
@@ -177,7 +187,30 @@ function bankPaymentEntries(account, accounts, payments) {
       ),
     );
   }
-  return rows;
+  for (const expense of all("expenses")) {
+    if (!expense.paymentMethod || expense.paymentMethod === "cash") continue;
+    const category = get("expenseCategories", expense.categoryId);
+    add(
+      expense.bankName,
+      entry(
+        `exp:${expense._id}`,
+        expense.date,
+        "Payment Out",
+        textOr(expense.description, textOr(expense.payee, category?.name ?? "Expense")),
+        false,
+        expense.amount,
+      ),
+    );
+  }
+  for (const row of all("salesReturns")) {
+    if ((row.refundMethod !== "transfer" && row.refundMethod !== "bank") || !(row.total > 0)) continue;
+    add(row.bankName, entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, row.total));
+  }
+  for (const row of all("purchaseReturns")) {
+    if ((row.refundMethod !== "transfer" && row.refundMethod !== "bank") || !(row.total > 0)) continue;
+    add(row.bankName, entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, row.total));
+  }
+  return buckets;
 }
 
 function paidIntoBank(invoice) {
@@ -193,6 +226,14 @@ function splitBank(invoice) {
 function posCash(invoice) {
   const rest = Math.round((invoice.total - splitBank(invoice)) * 100) / 100;
   return invoice.cashReceived === undefined ? rest : Math.min(rest, invoice.cashReceived);
+}
+
+// How a payment on an invoice was made: its own method if it has one, else the invoice's.
+// On a split invoice a payment without a method was cash.
+function invoicePaymentChannel(payment, invoice) {
+  if (payment.method) return payment.method;
+  if (splitBank(invoice) > 0) return "cash";
+  return invoice?.paymentMethod ?? "cash";
 }
 
 // Sales paid by bank or transfer, grouped by the account they went into; "unassigned" when no account matches.
@@ -221,15 +262,9 @@ function bankSaleBuckets(accounts, invoices, payments) {
   for (const payment of payments) {
     if (payment.direction !== "in" || !payment.invoiceId || payment.note === "POS sale") continue;
     const invoice = invoicesById.get(payment.invoiceId);
-    if (splitBank(invoice) > 0) {
-      // On a split invoice each payment names its channel; one without a method was cash.
-      if (!payment.method || payment.method === "cash" || matchedAccount(accounts, payment.bankName)) continue;
-      add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
-      continue;
-    }
-    if (!paidIntoBank(invoice)) continue;
-    // A payment that names its own bank is already counted by bankPaymentEntries.
-    if (payment.method && payment.method !== "cash" && matchedAccount(accounts, payment.bankName)) continue;
+    if (!invoice || invoicePaymentChannel(payment, invoice) === "cash") continue;
+    // A payment that names its own bank is already counted by bankOtherBuckets.
+    if (payment.method && matchedAccount(accounts, payment.bankName)) continue;
     add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
   }
   return buckets;
@@ -249,9 +284,7 @@ function cashEntries(book, accounts, moves) {
     if (payment.direction === "in" && payment.invoiceId) {
       const invoice = get("invoices", payment.invoiceId);
       if (!invoice || payment.note === "POS sale") continue;
-      if (splitBank(invoice) > 0) {
-        if (payment.method && payment.method !== "cash") continue;
-      } else if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
+      if (invoicePaymentChannel(payment, invoice) !== "cash") continue;
       rows.push(entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
       continue;
     }
@@ -369,10 +402,11 @@ function buildOverview() {
   const moves = all("financeMoves");
   const payments = all("payments");
   const sales = bankSaleBuckets(accounts, all("invoices"), payments);
+  const others = bankOtherBuckets(accounts, payments);
   const banks = accounts.map((account) => {
     const transactions = sortEntries([
       ...moves.map((move) => bankMoveEntry(account, move, accounts)).filter(Boolean),
-      ...bankPaymentEntries(account, accounts, payments),
+      ...(others.get(account._id) ?? []),
       ...(sales.get(account._id) ?? []),
     ]);
     const currentBalance = roundMoney(account.openingBalance + transactions.reduce((sum, row) => sum + row.amount, 0));
@@ -389,6 +423,7 @@ function buildOverview() {
   });
   const unassigned = sortEntries([
     ...(sales.get(UNASSIGNED) ?? []),
+    ...(others.get(UNASSIGNED) ?? []),
     ...moves.map((move) => bankMoveEntry(unassignedAccount, move, accounts)).filter(Boolean),
   ]);
   const unassignedBank =

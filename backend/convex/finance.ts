@@ -182,19 +182,33 @@ function matchedAccount(accounts: Doc<"bankAccounts">[], bankName: string | unde
   return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
-function bankPaymentEntries(
-  account: Doc<"bankAccounts">,
+// Bank-side money that is not a sale: vendor and other payments, expenses and refunds paid by
+// bank or transfer. Each goes to the account its bank name points at, or to "unassigned".
+function bankOtherBuckets(
   accounts: Doc<"bankAccounts">[],
   payments: Doc<"payments">[],
+  expenses: Doc<"expenses">[],
+  categories: Map<Id<"expenseCategories">, string>,
+  salesReturns: Doc<"salesReturns">[],
+  purchaseReturns: Doc<"purchaseReturns">[],
 ) {
-  const rows: LedgerRow[] = [];
+  const buckets = new Map<string, LedgerRow[]>();
+  function add(bankName: string | undefined, row: LedgerRow) {
+    const account = matchedAccount(accounts, bankName);
+    if (account && !onOrAfter(row.date, account.asOfDate)) return;
+    const id: string = account?._id ?? UNASSIGNED;
+    const list = buckets.get(id) ?? [];
+    list.push(row);
+    buckets.set(id, list);
+  }
   for (const payment of payments) {
     const method = payment.method ?? (payment.invoiceId ? "" : "cash");
     if (method === "cash" || method === "") continue;
-    const owner = matchedAccount(accounts, payment.bankName);
-    if (!owner || owner._id !== account._id || !onOrAfter(payment.date, account.asOfDate)) continue;
+    // An invoice payment with no named account is counted with the invoice's sales.
+    if (payment.invoiceId && !matchedAccount(accounts, payment.bankName)) continue;
     const incoming = payment.direction !== "out";
-    rows.push(
+    add(
+      payment.bankName,
       entry(
         `pay:${payment._id}`,
         payment.date,
@@ -205,7 +219,29 @@ function bankPaymentEntries(
       ),
     );
   }
-  return rows;
+  for (const expense of expenses) {
+    if (expense.paymentMethod === "cash") continue;
+    add(
+      expense.bankName,
+      entry(
+        `exp:${expense._id}`,
+        expense.date,
+        "Payment Out",
+        textOr(expense.description, textOr(expense.payee, categories.get(expense.categoryId) ?? "Expense")),
+        false,
+        expense.amount,
+      ),
+    );
+  }
+  for (const row of salesReturns) {
+    if (row.refundMethod !== "transfer" || !(row.total > 0)) continue;
+    add(row.bankName, entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, row.total));
+  }
+  for (const row of purchaseReturns) {
+    if ((row.refundMethod !== "transfer" && row.refundMethod !== "bank") || !(row.total > 0)) continue;
+    add(row.bankName, entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, row.total));
+  }
+  return buckets;
 }
 
 function paidIntoBank(invoice: Doc<"invoices"> | undefined): invoice is Doc<"invoices"> {
@@ -221,6 +257,14 @@ function splitBank(invoice: Doc<"invoices"> | undefined) {
 function posCash(invoice: Doc<"invoices">) {
   const rest = Math.round((invoice.total - splitBank(invoice)) * 100) / 100;
   return invoice.cashReceived === undefined ? rest : Math.min(rest, invoice.cashReceived);
+}
+
+// How a payment on an invoice was made: its own method if it has one, else the invoice's.
+// On a split invoice a payment without a method was cash.
+function invoicePaymentChannel(payment: Doc<"payments">, invoice: Doc<"invoices">) {
+  if (payment.method) return payment.method;
+  if (splitBank(invoice) > 0) return "cash";
+  return invoice.paymentMethod ?? "cash";
 }
 
 // Sales paid by bank or transfer, grouped by the account they went into; "unassigned" when no account matches.
@@ -251,15 +295,9 @@ function bankSaleBuckets(accounts: Doc<"bankAccounts">[], invoices: Doc<"invoice
   for (const payment of payments) {
     if (payment.direction !== "in" || !payment.invoiceId || payment.note === "POS sale") continue;
     const invoice = invoicesById.get(payment.invoiceId);
-    if (invoice && splitBank(invoice) > 0) {
-      // On a split invoice each payment names its channel; one without a method was cash.
-      if (!payment.method || payment.method === "cash" || matchedAccount(accounts, payment.bankName)) continue;
-      add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
-      continue;
-    }
-    if (!paidIntoBank(invoice)) continue;
-    // A payment that names its own bank is already counted by bankPaymentEntries.
-    if (payment.method && payment.method !== "cash" && matchedAccount(accounts, payment.bankName)) continue;
+    if (!invoice || invoicePaymentChannel(payment, invoice) === "cash") continue;
+    // A payment that names its own bank is already counted by bankOtherBuckets.
+    if (payment.method && matchedAccount(accounts, payment.bankName)) continue;
     add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
   }
   return buckets;
@@ -290,9 +328,7 @@ function cashEntries(
     if (payment.direction === "in" && payment.invoiceId) {
       const invoice = invoicesById.get(payment.invoiceId);
       if (!invoice || payment.note === "POS sale") continue;
-      if (splitBank(invoice) > 0) {
-        if (payment.method && payment.method !== "cash") continue;
-      } else if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
+      if (invoicePaymentChannel(payment, invoice) !== "cash") continue;
       rows.push(entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
       continue;
     }
@@ -409,10 +445,11 @@ async function buildOverview(ctx: QueryCtx) {
     );
     const categoryNames = new Map(expenseCategories.map((category) => [category._id, category.name]));
     const sales = bankSaleBuckets(sortedAccounts, invoices, payments);
+    const others = bankOtherBuckets(sortedAccounts, payments, expenses, categoryNames, salesReturns, purchaseReturns);
     const banks = sortedAccounts.map((account) => {
       const transactions = sortEntries([
         ...moves.map((move) => bankMoveEntry(account, move, sortedAccounts)).filter((row) => row !== null),
-        ...bankPaymentEntries(account, sortedAccounts, payments),
+        ...(others.get(account._id) ?? []),
         ...(sales.get(account._id) ?? []),
       ]);
       const currentBalance = roundMoney(
@@ -431,6 +468,7 @@ async function buildOverview(ctx: QueryCtx) {
     });
     const unassigned = sortEntries([
       ...(sales.get(UNASSIGNED) ?? []),
+      ...(others.get(UNASSIGNED) ?? []),
       ...moves.map((move) => bankMoveEntry(unassignedAccount, move, sortedAccounts)).filter((row) => row !== null),
     ]);
     const unassignedBank =

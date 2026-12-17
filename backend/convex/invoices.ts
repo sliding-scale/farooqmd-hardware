@@ -597,7 +597,7 @@ export const update = mutation({
 });
 
 export const markPaid = mutation({
-  args: { id: v.id("invoices") },
+  args: { id: v.id("invoices"), method: v.optional(paymentMethod), bankName: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const invoice = await ctx.db.get(args.id);
     if (!invoice) throw new Error("That invoice is no longer on the list.");
@@ -613,6 +613,8 @@ export const markPaid = mutation({
       date: Date.now(),
       invoiceId: invoice._id,
       note: "Marked as paid",
+      method: args.method,
+      bankName: args.method && args.method !== "cash" ? args.bankName?.trim() || undefined : undefined,
     });
     await ctx.db.patch(invoice._id, { status: "paid", amountPaid: invoice.total });
   },

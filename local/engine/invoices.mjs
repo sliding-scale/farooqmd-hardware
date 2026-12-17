@@ -96,6 +96,14 @@ function customerForInvoice(walkIn, customerId) {
   return party;
 }
 
+// How a later payment on an invoice was made. Without a method the invoice's own method applies.
+function paidWith(args) {
+  const method = args.method;
+  if (method === undefined) return {};
+  if (!["cash", "bank", "transfer"].includes(method)) throw new Error("Choose a payment method.");
+  return { method, bankName: method === "cash" ? undefined : args.bankName?.trim() || undefined };
+}
+
 export const queries = {
   "invoices:suggestNumber"() {
     return nextCode(all("invoices"), "number", /^INV-(\d+)$/, "INV-");
@@ -369,6 +377,7 @@ export const mutations = {
       date: Date.now(),
       invoiceId: invoice._id,
       note: "Marked as paid",
+      ...paidWith(args),
     }, { dirty: 0 });
     patch("invoices", invoice._id, { status: "paid", amountPaid: invoice.total });
     enqueue("invoices:markPaid", args, args.id);

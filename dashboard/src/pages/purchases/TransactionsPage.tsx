@@ -36,7 +36,11 @@ export function TransactionsPage() {
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState("");
 
-  const rows = data?.rows ?? [];
+  // A payment on a bill that still has money due is not cleared, whatever was saved for it.
+  const rows = (data?.rows ?? []).map((row) => {
+    const partial = typeof row.billOpen === "number" && row.billOpen > 0.001;
+    return { ...row, partial, status: partial ? ("not_cleared" as const) : row.status };
+  });
   const fromKey = inputDayKey(from);
   const toKey = inputDayKey(to);
   const needle = query.trim().toLowerCase();
@@ -265,6 +269,9 @@ export function TransactionsPage() {
                       <RowMenu
                         label={`Actions for ${row.number || row.vendorName}`}
                         items={[
+                          ...(row.partial
+                            ? []
+                            : [
                           {
                             label: row.status === "cleared" ? "Mark not cleared" : "Mark cleared",
                             onClick: () => {
@@ -277,6 +284,7 @@ export function TransactionsPage() {
                               });
                             },
                           },
+                              ]),
                           {
                             label: "Delete",
                             danger: true,

@@ -6,7 +6,9 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "./format";
-import { priceListLabel, refundLabel } from "./options";
+import { paymentMethods, priceListLabel, refundLabel, type PaymentMethod } from "./options";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 import { RowMenu } from "./RowMenu";
 
 type KindFilter = "all" | "invoice" | "payment" | "return";
@@ -35,6 +37,9 @@ export function InvoicesPage() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>("cash");
+  const bankChoice = useBankChoice();
 
   const fromKey = inputDayKey(from);
   const toKey = inputDayKey(to);
@@ -69,11 +74,19 @@ export function InvoicesPage() {
     }
   }
 
-  async function pay(id: string) {
+  const paying = (ledger?.rows ?? []).find((row) => row.id === payingId) ?? null;
+
+  async function pay() {
+    if (!paying) return;
     setActing(true);
     setActionError("");
     try {
-      await markPaid({ id: id as Id<"invoices"> });
+      await markPaid({
+        id: paying.id as Id<"invoices">,
+        method: payMethod,
+        bankName: payMethod === "cash" ? undefined : bankChoice.bankName || undefined,
+      });
+      setPayingId(null);
     } catch (caught) {
       setActionError(errorMessage(caught, "Could not mark this invoice as paid."));
     } finally {
@@ -278,7 +291,16 @@ export function InvoicesPage() {
                         label={`Actions for ${row.number}`}
                         items={[
                           ...(row.kind === "invoice" && row.status !== "paid"
-                            ? [{ label: "Mark as paid", onClick: () => void pay(row.id) }]
+                            ? [
+                                {
+                                  label: "Mark as paid",
+                                  onClick: () => {
+                                    setActionError("");
+                                    setPayMethod("cash");
+                                    setPayingId(row.id);
+                                  },
+                                },
+                              ]
                             : []),
                           { label: "View", onClick: () => setViewingId(row.id) },
                           ...(row.kind === "invoice"
@@ -388,6 +410,53 @@ export function InvoicesPage() {
                 </p>
               </>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {paying ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <h2 className="text-lg font-semibold text-slate-900">Mark {paying.number} as paid</h2>
+            <p className="mt-2 text-sm text-slate-500">
+              {paying.customerName} pays the remaining {formatMoney(paying.due)}.
+            </p>
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className="text-xs font-medium tracking-wide text-slate-500">Payment method</span>
+                <select
+                  aria-label="Payment method"
+                  value={payMethod}
+                  onChange={(event) => setPayMethod(event.target.value as PaymentMethod)}
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+                >
+                  {paymentMethods.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Received into bank" /> : null}
+            </div>
+            {actionError ? <p className="mt-3 text-sm text-rose-600">{actionError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPayingId(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={acting}
+                onClick={() => void pay()}
+                className="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                {acting ? "Saving..." : "Mark as paid"}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

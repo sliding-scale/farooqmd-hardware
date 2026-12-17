@@ -1,4 +1,6 @@
 import { api, useMutation } from "../../lib/localApi";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
@@ -12,6 +14,7 @@ export type ExpenseDraft = {
   categoryId: Id<"expenseCategories">;
   amount: number;
   paymentMethod: PaymentMethod;
+  bankName?: string;
   payee?: string;
   reference?: string;
   description?: string;
@@ -60,6 +63,7 @@ export function ExpenseFormModal({
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
   const [method, setMethod] = useState<PaymentMethod>(expense?.paymentMethod ?? "cash");
+  const bankChoice = useBankChoice(expense?.bankName);
   const [payee, setPayee] = useState(expense?.payee ?? "");
   const [reference, setReference] = useState(expense?.reference ?? "");
   const [description, setDescription] = useState(expense?.description ?? "");
@@ -95,6 +99,7 @@ export function ExpenseFormModal({
       categoryId: categoryId as Id<"expenseCategories">,
       amount: value,
       paymentMethod: method,
+      bankName: method === "cash" ? undefined : bankChoice.bankName || undefined,
       payee: payee.trim() || undefined,
       reference: reference.trim() || undefined,
       description: description.trim() || undefined,
@@ -194,6 +199,15 @@ export function ExpenseFormModal({
               ))}
             </select>
           </label>
+          {method !== "cash" ? (
+            <BankSelect
+              choice={bankChoice}
+              label="Paid from bank"
+              className="block text-sm font-medium text-slate-800"
+              labelClassName=""
+              selectClassName={fieldClass}
+            />
+          ) : null}
           <label className="block text-sm font-medium text-slate-800">
             Payee
             <input

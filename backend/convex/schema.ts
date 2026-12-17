@@ -160,6 +160,7 @@ export default defineSchema({
     invoiceId: v.optional(v.id("invoices")),
     date: v.number(),
     total: v.number(),
+    bankName: v.optional(v.string()),
     refundMethod: v.optional(
       v.union(v.literal("cash"), v.literal("transfer"), v.literal("credit")),
     ),
@@ -182,6 +183,7 @@ export default defineSchema({
     purchaseId: v.optional(v.id("purchases")),
     date: v.number(),
     total: v.number(),
+    bankName: v.optional(v.string()),
     refundMethod: v.optional(
       v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"), v.literal("credit")),
     ),
@@ -249,6 +251,7 @@ export default defineSchema({
     categoryId: v.id("expenseCategories"),
     amount: v.number(),
     paymentMethod: v.union(v.literal("cash"), v.literal("bank")),
+    bankName: v.optional(v.string()),
     payee: v.optional(v.string()),
     reference: v.optional(v.string()),
     description: v.optional(v.string()),

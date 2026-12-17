@@ -10,22 +10,9 @@ import { dateInputToMillis, errorMessage, lineAmount, millisToInput, todayInput 
 import { PayDuesPanel } from "./PayDuesPanel";
 import { ProductPicker } from "../../components/ProductPicker";
 import { AddProductModal } from "../products/AddProductModal";
-import { bankOptionLabel, paymentLabel, paymentMethods, type BankOption, type PaymentMethod } from "../sales/options";
-
-// Bank ledgers find a vendor payment's account by its bank name or account title, so save
-// whichever of the two points at this account alone.
-function bankNameFor(option: BankOption, options: BankOption[]) {
-  const hits = (needle: string) =>
-    options.filter(
-      (item) =>
-        item.bankName.trim().toLowerCase() === needle || item.accountTitle.trim().toLowerCase() === needle,
-    ).length;
-  const bank = option.bankName.trim().toLowerCase();
-  if (hits(bank) === 1) return option.bankName.trim();
-  const title = option.accountTitle.trim().toLowerCase();
-  if (title && hits(title) === 1) return option.accountTitle.trim();
-  return option.bankName.trim();
-}
+import { paymentLabel, paymentMethods, type PaymentMethod } from "../sales/options";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 
 type OrderStatus = "pending" | "received";
 
@@ -49,7 +36,6 @@ type FormState = {
   memo: string;
   paidNow: string;
   payMethod: PaymentMethod;
-  payBank: string;
   lines: LineDraft[];
   next: number;
 };
@@ -71,7 +57,6 @@ function emptyForm(): FormState {
     memo: "",
     paidNow: "",
     payMethod: "cash",
-    payBank: "",
     lines: [blankLine("line-1")],
     next: 2,
   };
@@ -127,7 +112,7 @@ function PurchaseOrderForm() {
   const suggested = useQuery(api.purchases.suggestNumber);
   const parties = useQuery(api.parties.list);
   const products = useQuery(api.products.list);
-  const bankAccounts = useQuery(api.invoices.bankOptions);
+  const bankChoice = useBankChoice();
   const createPurchase = useMutation(api.purchases.create);
   const updatePurchase = useMutation(api.purchases.update);
   const navigate = useNavigate();
@@ -152,7 +137,6 @@ function PurchaseOrderForm() {
       memo: purchase.memo ?? "",
       paidNow: "",
       payMethod: "cash",
-      payBank: "",
       lines: purchase.lines.length
         ? purchase.lines.map((line, index) => ({
             key: `${purchase._id}-${index}`,
@@ -185,9 +169,6 @@ function PurchaseOrderForm() {
   const enteredPaid = Number(form.paidNow || 0);
   const payNow = form.orderStatus === "received" ? openAmount : enteredPaid;
   const remaining = Number.isFinite(payNow) ? Math.max(0, Math.round((openAmount - payNow) * 100) / 100) : openAmount;
-  const banks: BankOption[] = bankAccounts ?? [];
-  const payBankKey = form.payBank || banks[0]?.key || "";
-  const payBankOption = banks.find((option) => option.key === payBankKey);
 
   if (newProductId && productOptions.some((item) => item._id === newProductId)) {
     const productId = newProductId;
@@ -260,10 +241,6 @@ function PurchaseOrderForm() {
       setError(`Amount paid cannot be more than ${formatMoney(openAmount)}.`);
       return;
     }
-    if (form.payMethod !== "cash" && payNow > 0 && banks.length > 0 && !payBankOption) {
-      setError("Choose the bank account the payment was made from.");
-      return;
-    }
     setSaving(true);
     setError("");
     const payload = {
@@ -276,7 +253,7 @@ function PurchaseOrderForm() {
       memo: form.memo,
       payNow: Math.round(payNow * 100) / 100,
       payMethod: form.payMethod,
-      payBankName: form.payMethod !== "cash" && payBankOption ? bankNameFor(payBankOption, banks) : undefined,
+      payBankName: form.payMethod !== "cash" ? bankChoice.bankName || undefined : undefined,
       lines: lines.map((line) => ({
         productId: line.productId as Id<"products">,
         description: line.description,
@@ -564,27 +541,7 @@ function PurchaseOrderForm() {
                   ))}
                 </select>
               </label>
-              {form.payMethod !== "cash" ? (
-                <label className="block">
-                  <span className="text-xs font-medium tracking-wide text-slate-500">Paid from bank</span>
-                  {banks.length === 0 ? (
-                    <p className="mt-1.5 text-xs text-slate-400">No bank accounts added yet. Add one in Finance.</p>
-                  ) : (
-                    <select
-                      aria-label="Bank account"
-                      value={payBankKey}
-                      onChange={(event) => setForm((current) => ({ ...current, payBank: event.target.value }))}
-                      className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-                    >
-                      {banks.map((option) => (
-                        <option key={option.key} value={option.key}>
-                          {bankOptionLabel(option)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </label>
-              ) : null}
+              {form.payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
               {alreadyPaid > 0 ? (
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Already paid</span>

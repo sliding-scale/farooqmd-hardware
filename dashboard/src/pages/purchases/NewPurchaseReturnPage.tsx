@@ -7,6 +7,8 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, lineAmount, todayInput } from "../sales/format";
 import { purchaseRefundMethods, purchaseReturnReasons, type PurchaseRefundMethod } from "../sales/options";
+import { BankSelect } from "../../components/BankSelect";
+import { useBankChoice } from "../../components/bankChoice";
 
 type LineDraft = {
   key: string;
@@ -29,6 +31,8 @@ export function NewPurchaseReturnPage() {
   const [vendorId, setVendorId] = useState("");
   const [date, setDate] = useState(() => todayInput());
   const [method, setMethod] = useState<PurchaseRefundMethod>("credit");
+  const bankChoice = useBankChoice();
+  const refundToBank = method === "bank" || method === "transfer";
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<LineDraft[]>(() => [blankLine("line-1")]);
   const [nextKey, setNextKey] = useState(2);
@@ -90,6 +94,7 @@ export function NewPurchaseReturnPage() {
         vendorId: selectedVendor,
         date: when,
         refundMethod: method,
+        bankName: refundToBank ? bankChoice.bankName || undefined : undefined,
         notes,
         lines: filled.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -157,6 +162,13 @@ export function NewPurchaseReturnPage() {
                 ))}
               </select>
             </label>
+            {refundToBank ? (
+              <BankSelect
+                choice={bankChoice}
+                label="Refunded into bank"
+                labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
+              />
+            ) : null}
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
