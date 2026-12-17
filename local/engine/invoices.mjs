@@ -230,7 +230,19 @@ export const mutations = {
       throw new Error("Another invoice already uses this number.");
     }
     const source = args.source ?? "invoice";
-    const bankAccount = resolveBankAccount(args.paymentMethod, args.bankAccount);
+    // Split payment: bankPaid went into bankAccount and the rest of the payment was cash.
+    const bankPaid =
+      args.bankPaid === undefined || money(args.bankPaid, "Bank amount") === 0
+        ? undefined
+        : money(args.bankPaid, "Bank amount");
+    if (bankPaid !== undefined && args.paymentMethod !== "cash") {
+      throw new Error("A split payment is saved as cash plus a bank amount.");
+    }
+    const bankAccount =
+      bankPaid !== undefined
+        ? resolveBankAccount("bank", args.bankAccount)
+        : resolveBankAccount(args.paymentMethod, args.bankAccount);
+    if (bankPaid !== undefined && !bankAccount) throw new Error("Add a bank account first, then choose it for the bank amount.");
     const id = insert("invoices", {
       number,
       customerId: customer._id,
@@ -247,21 +259,52 @@ export const mutations = {
       discount: args.discountMode === "percent" ? args.discount : money(args.discount, "Amount"),
       discountMode: args.discountMode,
       cashReceived: args.cashReceived === undefined ? undefined : money(args.cashReceived, "Amount"),
+      bankPaid,
       notes: args.notes?.trim() || undefined,
       invoiceMessage: args.invoiceMessage?.trim() || undefined,
     });
     const { total: subtotal, touched } = sellLines(id, args.date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
+    const bank = bankPaid ?? 0;
+    if (bank - total > 0.001) throw new Error("Bank amount is more than this bill.");
     if (source === "pos") {
-      // POS: cash received below the total leaves the rest owing on the invoice.
-      const cash = args.cashReceived === undefined ? undefined : money(args.cashReceived, "Amount");
-      const paid = cash === undefined ? total : Math.min(total, cash);
+      // POS: cash received below what is left after the bank amount leaves the rest owing on the invoice.
+      const received = args.cashReceived === undefined ? undefined : money(args.cashReceived, "Amount");
+      const rest = Math.round((total - bank) * 100) / 100;
+      const cash = received === undefined ? rest : Math.min(rest, received);
+      const paid = Math.round((bank + cash) * 100) / 100;
       patch("invoices", id, { total, amountPaid: paid, status: paid + 0.001 < total ? "unpaid" : "paid" });
     } else {
       const paid = args.amountPaid === undefined ? 0 : money(args.amountPaid, "Amount");
       if (paid - total > 0.001) throw new Error("Paid amount is more than this bill.");
+      if (bank - paid > 0.001) throw new Error("Bank amount is more than the paid amount.");
       patch("invoices", id, { total, amountPaid: paid, status: statusFor(total, paid) });
-      if (paid > 0) {
+      if (bankPaid !== undefined) {
+        // Split: one payment per channel so the Cash and Bank books each get their part.
+        insert("payments", {
+          number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+          partyId: customer._id,
+          direction: "in",
+          amount: bank,
+          date: args.date,
+          invoiceId: id,
+          method: "bank",
+          note: "Invoice payment (bank)",
+        }, { dirty: 0 });
+        const cash = Math.round((paid - bank) * 100) / 100;
+        if (cash > 0) {
+          insert("payments", {
+            number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+            partyId: customer._id,
+            direction: "in",
+            amount: cash,
+            date: args.date,
+            invoiceId: id,
+            method: "cash",
+            note: "Invoice payment (cash)",
+          }, { dirty: 0 });
+        }
+      } else if (paid > 0) {
         insert("payments", {
           number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
           partyId: customer._id,
@@ -285,7 +328,11 @@ export const mutations = {
     if (all("invoices").some((row) => row._id !== args.id && row.number.toLowerCase() === number.toLowerCase())) {
       throw new Error("Another invoice already uses this number.");
     }
-    const bankAccount = resolveBankAccount(args.paymentMethod, args.bankAccount, invoice.bankAccount);
+    // A split payment keeps its bank account: the amounts paid can't be changed here.
+    const split = (invoice.bankPaid ?? 0) > 0;
+    const bankAccount = split
+      ? (resolveBankAccount("bank", args.bankAccount, invoice.bankAccount) ?? invoice.bankAccount)
+      : resolveBankAccount(args.paymentMethod, args.bankAccount, invoice.bankAccount);
     const restored = restoreInvoice(args.id);
     const { total: subtotal, touched } = sellLines(args.id, args.date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
@@ -297,7 +344,7 @@ export const mutations = {
       total,
       status: statusFor(total, invoice.amountPaid),
       billingAddress: args.billingAddress?.trim() || undefined,
-      paymentMethod: args.paymentMethod,
+      paymentMethod: split ? "cash" : args.paymentMethod,
       bankAccount,
       priceList: args.priceList ?? "retail",
       otherCharges: money(args.otherCharges, "Amount"),

@@ -10,6 +10,8 @@ import {
   paymentLabel,
   paymentMethods,
   priceListLabel,
+  splitPayment,
+  splitPaymentLabel,
   type BankOption,
   type PaymentMethod,
 } from "./options";
@@ -31,6 +33,9 @@ type Receipt = {
   billingAddress: string;
   paymentLabel: string;
   cashReceived: string;
+  // Split payment only: the bank part and the account it went into.
+  bankPaid?: number;
+  bankLabel?: string;
   lines: CartLine[];
   otherCharges: string;
   notes: string;
@@ -121,6 +126,8 @@ export function PosPage() {
   const [billingAddress, setBillingAddress] = useState("");
   const [paymentChoice, setPaymentChoice] = useState("cash");
   const [cashReceived, setCashReceived] = useState("");
+  const [splitAccount, setSplitAccount] = useState("");
+  const [bankAmount, setBankAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [otherCharges, setOtherCharges] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -146,17 +153,32 @@ export function PosPage() {
     .filter((product) => !needle || `${product.name} ${product.sku}`.toLowerCase().includes(needle))
     .sort((a, b) => a.name.localeCompare(b.name));
   const bill = billOf(lines, otherCharges);
+  const split = paymentChoice === splitPayment;
+  const splitBank = split ? amountOf(bankAmount) : 0;
+  const bankPart = Number.isFinite(splitBank) ? splitBank : 0;
+  // Cash only has to cover what the bank amount leaves.
+  const cashDue = Math.max(0, Math.round((bill.total - bankPart) * 100) / 100);
   const received = amountOf(cashReceived);
   const change =
-    cashReceived.trim() === "" || !Number.isFinite(received) ? 0 : Math.round((received - bill.total) * 100) / 100;
+    cashReceived.trim() === "" || !Number.isFinite(received) ? 0 : Math.round((received - cashDue) * 100) / 100;
   const customerName = walkIn
     ? "Walk-in customer"
     : (customers.find((party) => party._id === customerId)?.name ?? "Customer");
   const clock = clockLabel(now);
-  const chosenKey = paymentChoice.startsWith(accountPrefix) ? paymentChoice.slice(accountPrefix.length) : undefined;
+  const splitKey = splitAccount || (bankAccounts ?? [])[0]?.key || "";
+  const splitOption = (bankAccounts ?? []).find((option: BankOption) => option.key === splitKey);
+  const chosenKey = split
+    ? splitKey || undefined
+    : paymentChoice.startsWith(accountPrefix)
+      ? paymentChoice.slice(accountPrefix.length)
+      : undefined;
   const chosenAccount = chosenKey ? (bankAccounts ?? []).find((option: BankOption) => option.key === chosenKey) : undefined;
-  const paymentMethod: PaymentMethod = chosenKey ? "bank" : (paymentChoice as PaymentMethod);
-  const chosenPaymentLabel = chosenAccount ? bankOptionLabel(chosenAccount) : paymentLabel(paymentMethod);
+  const paymentMethod: PaymentMethod = split ? "cash" : chosenKey ? "bank" : (paymentChoice as PaymentMethod);
+  const chosenPaymentLabel = split
+    ? splitPaymentLabel
+    : chosenAccount
+      ? bankOptionLabel(chosenAccount)
+      : paymentLabel(paymentMethod);
   const loading = products === undefined || categories === undefined;
 
   function priceOf(product: { salePrice: number; costPrice: number }) {
@@ -211,6 +233,7 @@ export function PosPage() {
     setLines([]);
     setOtherCharges("");
     setCashReceived("");
+    setBankAmount("");
     setNotes("");
     setError("");
     setNotice("");
@@ -229,6 +252,8 @@ export function PosPage() {
       billingAddress,
       paymentLabel: chosenPaymentLabel,
       cashReceived,
+      bankPaid: split ? bankPart : undefined,
+      bankLabel: split && splitOption ? bankOptionLabel(splitOption) : undefined,
       lines,
       otherCharges,
       notes,
@@ -268,6 +293,20 @@ export function PosPage() {
       setError("Cash received must be zero or more.");
       return;
     }
+    if (split) {
+      if (!splitKey) {
+        setError("Choose the bank account for the bank amount.");
+        return;
+      }
+      if (!Number.isFinite(splitBank) || splitBank <= 0) {
+        setError("Enter the amount paid by bank.");
+        return;
+      }
+      if (splitBank - bill.total > 0.001) {
+        setError("Bank amount is more than this bill.");
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
@@ -285,6 +324,7 @@ export function PosPage() {
         discountMode: "pkr",
         source: "pos",
         cashReceived: cash,
+        bankPaid: split ? splitBank : undefined,
         notes,
         lines: lines.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -295,7 +335,7 @@ export function PosPage() {
         })),
       });
       const savedNumber = suggested;
-      const owed = cash === undefined ? 0 : Math.round((bill.total - cash) * 100) / 100;
+      const owed = cash === undefined ? 0 : Math.round((cashDue - cash) * 100) / 100;
       clearCart();
       setNotice(owed > 0 ? `Saved ${savedNumber} as unpaid (${formatMoney(owed)} due)` : `Saved ${savedNumber}`);
       if (printAfter) printReceipt({ ...snapshot, number: savedNumber });
@@ -461,6 +501,7 @@ export function PosPage() {
                     {method.label}
                   </option>
                 ))}
+                {(bankAccounts ?? []).length > 0 ? <option value={splitPayment}>{splitPaymentLabel}</option> : null}
                 {(bankAccounts ?? []).length > 0 ? (
                   <optgroup label="Bank accounts">
                     {(bankAccounts ?? []).map((option: BankOption) => (
@@ -477,9 +518,33 @@ export function PosPage() {
               inputMode="decimal"
               value={cashReceived}
               onChange={(event) => setCashReceived(event.target.value)}
-              placeholder="Cash received"
+              placeholder={split ? `Cash received (${formatMoney(cashDue)} left)` : "Cash received"}
               className="h-10 w-full min-w-0 rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
             />
+            {split ? (
+              <>
+                <select
+                  aria-label="Bank account for the bank amount"
+                  value={splitKey}
+                  onChange={(event) => setSplitAccount(event.target.value)}
+                  className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
+                >
+                  {(bankAccounts ?? []).map((option: BankOption) => (
+                    <option key={option.key} value={option.key}>
+                      {bankOptionLabel(option)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Bank amount"
+                  inputMode="decimal"
+                  value={bankAmount}
+                  onChange={(event) => setBankAmount(event.target.value)}
+                  placeholder="Bank amount"
+                  className="h-10 w-full min-w-0 rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
+                />
+              </>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-between px-3 pt-3 text-sm">
@@ -653,11 +718,13 @@ export function PosPage() {
 
 function ReceiptSheet({ receipt }: { receipt: Receipt }) {
   const bill = billOf(receipt.lines, receipt.otherCharges);
+  const bank = receipt.bankPaid ?? 0;
+  const cashDue = Math.max(0, Math.round((bill.total - bank) * 100) / 100);
   const received = amountOf(receipt.cashReceived);
-  const change =
-    receipt.cashReceived.trim() === "" || !Number.isFinite(received)
-      ? null
-      : Math.round((received - bill.total) * 100) / 100;
+  const cashGiven = receipt.cashReceived.trim() === "" || !Number.isFinite(received) ? null : received;
+  const change = cashGiven === null ? null : Math.round((cashGiven - cashDue) * 100) / 100;
+  // Cash kept for the bill: all that was due when the box was left empty, otherwise what was handed over up to that.
+  const cashTaken = cashGiven === null ? cashDue : Math.min(cashDue, cashGiven);
   const printed = new Date(receipt.printedAt);
   const rule = <div className="my-2 border-t border-dashed border-slate-400" />;
   return (
@@ -703,9 +770,18 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
           <span>TOTAL</span>
           <span>{formatMoney(bill.total)}</span>
         </div>
+        {receipt.bankPaid !== undefined ? (
+          <>
+            <Row label={`Bank${receipt.bankLabel ? ` (${receipt.bankLabel})` : ""}`} value={formatMoney(bank)} />
+            <Row label="Cash" value={formatMoney(cashTaken)} />
+            {cashGiven !== null && cashGiven !== cashTaken ? (
+              <Row label="Cash received" value={formatMoney(cashGiven)} />
+            ) : null}
+          </>
+        ) : null}
         {change !== null ? (
           <>
-            <Row label="Paid" value={formatMoney(received)} />
+            <Row label="Paid" value={formatMoney(receipt.bankPaid !== undefined ? bank + (cashGiven ?? 0) : received)} />
             {change < 0 ? (
               <div className="flex justify-between gap-2 font-bold">
                 <span>Balance due</span>

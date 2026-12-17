@@ -184,6 +184,17 @@ function paidIntoBank(invoice) {
   return Boolean(invoice?.paymentMethod) && invoice.paymentMethod !== "cash";
 }
 
+// Split payment: the part of the bill paid into invoice.bankAccount; the rest was cash.
+function splitBank(invoice) {
+  return invoice?.bankPaid > 0 ? Math.min(invoice.total, invoice.bankPaid) : 0;
+}
+
+// Cash taken at the POS: what was left after the bank part, capped by the cash received.
+function posCash(invoice) {
+  const rest = Math.round((invoice.total - splitBank(invoice)) * 100) / 100;
+  return invoice.cashReceived === undefined ? rest : Math.min(rest, invoice.cashReceived);
+}
+
 // Sales paid by bank or transfer, grouped by the account they went into; "unassigned" when no account matches.
 function bankSaleBuckets(accounts, invoices, payments) {
   const byKey = new Map(accounts.map((account) => [bankKey(account), account]));
@@ -197,7 +208,12 @@ function bankSaleBuckets(accounts, invoices, payments) {
   }
   const invoicesById = new Map(invoices.map((invoice) => [invoice._id, invoice]));
   for (const invoice of invoices) {
-    if (invoice.source !== "pos" || !paidIntoBank(invoice)) continue;
+    if (invoice.source !== "pos") continue;
+    if (splitBank(invoice) > 0) {
+      add(invoice, entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, splitBank(invoice)));
+      continue;
+    }
+    if (!paidIntoBank(invoice)) continue;
     const taken = invoice.cashReceived === undefined ? invoice.total : Math.min(invoice.total, invoice.cashReceived);
     if (!(taken > 0)) continue;
     add(invoice, entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, taken));
@@ -205,6 +221,12 @@ function bankSaleBuckets(accounts, invoices, payments) {
   for (const payment of payments) {
     if (payment.direction !== "in" || !payment.invoiceId || payment.note === "POS sale") continue;
     const invoice = invoicesById.get(payment.invoiceId);
+    if (splitBank(invoice) > 0) {
+      // On a split invoice each payment names its channel; one without a method was cash.
+      if (!payment.method || payment.method === "cash" || matchedAccount(accounts, payment.bankName)) continue;
+      add(invoice, entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
+      continue;
+    }
     if (!paidIntoBank(invoice)) continue;
     // A payment that names its own bank is already counted by bankPaymentEntries.
     if (payment.method && payment.method !== "cash" && matchedAccount(accounts, payment.bankName)) continue;
@@ -218,7 +240,7 @@ function cashEntries(book, accounts, moves) {
   for (const invoice of all("invoices")) {
     if (invoice.source !== "pos") continue;
     if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
-    const taken = invoice.cashReceived === undefined ? invoice.total : Math.min(invoice.total, invoice.cashReceived);
+    const taken = posCash(invoice);
     if (!(taken > 0) || !onOrAfter(invoice.date, book.asOfDate)) continue;
     rows.push(entry(`sale:${invoice._id}`, invoice.date, "Sale", `Sale ${invoice.number}`, true, taken));
   }
@@ -227,7 +249,9 @@ function cashEntries(book, accounts, moves) {
     if (payment.direction === "in" && payment.invoiceId) {
       const invoice = get("invoices", payment.invoiceId);
       if (!invoice || payment.note === "POS sale") continue;
-      if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
+      if (splitBank(invoice) > 0) {
+        if (payment.method && payment.method !== "cash") continue;
+      } else if (invoice.paymentMethod && invoice.paymentMethod !== "cash") continue;
       rows.push(entry(`pay:${payment._id}`, payment.date, "Sale", `Sale ${invoice.number}`, true, payment.amount));
       continue;
     }

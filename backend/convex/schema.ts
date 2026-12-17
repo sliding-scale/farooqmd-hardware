@@ -90,6 +90,8 @@ export default defineSchema({
     discount: v.optional(v.number()),
     discountMode: v.optional(v.union(v.literal("pkr"), v.literal("percent"))),
     cashReceived: v.optional(v.number()),
+    // Split payment: the part paid into bankAccount; the rest of what was paid is cash.
+    bankPaid: v.optional(v.number()),
     notes: v.optional(v.string()),
     invoiceMessage: v.optional(v.string()),
   })

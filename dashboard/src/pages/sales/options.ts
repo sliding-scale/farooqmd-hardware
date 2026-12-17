@@ -6,7 +6,12 @@ export const paymentMethods = [
 
 export type PaymentMethod = (typeof paymentMethods)[number]["value"];
 
+// Split payment: part paid into one bank account, the rest in cash. Saved as "cash" plus a bank amount.
+export const splitPayment = "split";
+export const splitPaymentLabel = "Split (Cash + Bank)";
+
 export function paymentLabel(value: string) {
+  if (value === splitPayment) return splitPaymentLabel;
   return paymentMethods.find((item) => item.value === value)?.label ?? "—";
 }
 
