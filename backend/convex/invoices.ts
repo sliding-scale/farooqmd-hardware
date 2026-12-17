@@ -451,6 +451,8 @@ export const create = mutation({
     notes: v.optional(v.string()),
     invoiceMessage: v.optional(v.string()),
     amountPaid: v.optional(v.number()),
+    // Split payment: this much went into bankAccount and the rest of the payment was cash.
+    bankPaid: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const customer = await customerForInvoice(ctx, args.walkIn, args.customerId);
@@ -459,11 +461,18 @@ export const create = mutation({
     const address = args.billingAddress.trim();
     const source = args.source ?? "invoice";
     const cashReceived = args.cashReceived === undefined ? undefined : money(args.cashReceived);
+    const bankPaid = args.bankPaid === undefined || money(args.bankPaid) === 0 ? undefined : money(args.bankPaid);
+    if (bankPaid !== undefined && args.paymentMethod !== "cash") {
+      throw new Error("A split payment is saved as cash plus a bank amount.");
+    }
     // A key sent by the shop computer is kept as it is: its bank accounts are not stored here.
     const bankAccount =
-      args.paymentMethod === "cash"
-        ? undefined
-        : (args.bankAccount ?? (await resolveBankAccount(ctx, args.paymentMethod, undefined)));
+      bankPaid !== undefined
+        ? (args.bankAccount ?? (await resolveBankAccount(ctx, "bank", undefined)))
+        : args.paymentMethod === "cash"
+          ? undefined
+          : (args.bankAccount ?? (await resolveBankAccount(ctx, args.paymentMethod, undefined)));
+    // With no bank account, the bank part of a split stays unassigned bank money.
     const invoiceId = await ctx.db.insert("invoices", {
       number,
       customerId: customer._id,
@@ -480,20 +489,51 @@ export const create = mutation({
       discount: args.discountMode === "percent" ? args.discount : money(args.discount),
       discountMode: args.discountMode,
       cashReceived,
+      bankPaid,
       notes: args.notes?.trim() || undefined,
       invoiceMessage: args.invoiceMessage?.trim() || undefined,
     });
     const subtotal = await sellLines(ctx, invoiceId, date, args.lines);
     const total = billTotal(subtotal, args.otherCharges, args.discount, args.discountMode);
+    const bank = bankPaid ?? 0;
+    if (bank - total > 0.001) throw new Error("Bank amount is more than this bill.");
     if (source === "pos") {
-      // POS: cash received below the total leaves the rest owing on the invoice.
-      const paid = cashReceived === undefined ? total : Math.min(total, cashReceived);
+      // POS: cash received below what is left after the bank amount leaves the rest owing on the invoice.
+      const rest = Math.round((total - bank) * 100) / 100;
+      const cash = cashReceived === undefined ? rest : Math.min(rest, cashReceived);
+      const paid = Math.round((bank + cash) * 100) / 100;
       await ctx.db.patch(invoiceId, { total, amountPaid: paid, status: paid + 0.001 < total ? "unpaid" : "paid" });
     } else {
       const paid = args.amountPaid === undefined ? 0 : money(args.amountPaid);
       if (paid - total > 0.001) throw new Error("Paid amount is more than this bill.");
+      if (bank - paid > 0.001) throw new Error("Bank amount is more than the paid amount.");
       await ctx.db.patch(invoiceId, { total, amountPaid: paid, status: statusFor(total, paid) });
-      if (paid > 0) {
+      if (bankPaid !== undefined) {
+        // Split: one payment per channel so the Cash and Bank books each get their part.
+        await ctx.db.insert("payments", {
+          number: await nextNumber(ctx, "PMT"),
+          partyId: customer._id,
+          direction: "in",
+          amount: bank,
+          date,
+          invoiceId,
+          method: "bank",
+          note: "Invoice payment (bank)",
+        });
+        const cash = Math.round((paid - bank) * 100) / 100;
+        if (cash > 0) {
+          await ctx.db.insert("payments", {
+            number: await nextNumber(ctx, "PMT"),
+            partyId: customer._id,
+            direction: "in",
+            amount: cash,
+            date,
+            invoiceId,
+            method: "cash",
+            note: "Invoice payment (cash)",
+          });
+        }
+      } else if (paid > 0) {
         await ctx.db.insert("payments", {
           number: await nextNumber(ctx, "PMT"),
           partyId: customer._id,
@@ -522,8 +562,11 @@ export const update = mutation({
     const date = readDate(args.date);
     const number = await invoiceNumber(ctx, args.number, invoice._id);
     const address = args.billingAddress.trim();
-    const bankAccount =
-      args.paymentMethod === "cash"
+    // A split payment keeps its bank account: the amounts paid can't be changed here.
+    const split = (invoice.bankPaid ?? 0) > 0;
+    const bankAccount = split
+      ? (args.bankAccount ?? invoice.bankAccount)
+      : args.paymentMethod === "cash"
         ? undefined
         : (args.bankAccount ??
           (await resolveBankAccount(ctx, args.paymentMethod, undefined, invoice.bankAccount)) ??
@@ -541,7 +584,7 @@ export const update = mutation({
       total,
       status: statusFor(total, invoice.amountPaid),
       billingAddress: address || undefined,
-      paymentMethod: args.paymentMethod,
+      paymentMethod: split ? "cash" : args.paymentMethod,
       bankAccount,
       priceList: args.priceList,
       otherCharges: money(args.otherCharges),

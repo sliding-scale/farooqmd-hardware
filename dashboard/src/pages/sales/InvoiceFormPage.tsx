@@ -8,9 +8,19 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { PartyFormModal } from "../parties/PartyFormModal";
 import { dateInputToMillis, errorMessage, formatDate, formatQty, lineAmount, millisToInput, todayInput } from "./format";
-import { paymentLabel, paymentMethods, type PaymentMethod } from "./options";
+import {
+  bankOptionLabel,
+  paymentLabel,
+  paymentMethods,
+  splitPayment,
+  splitPaymentLabel,
+  unassignedBankLabel,
+  type BankOption,
+  type PaymentMethod,
+} from "./options";
 
 type PriceList = "retail" | "wholesale";
+type PaymentChoice = PaymentMethod | typeof splitPayment;
 type DiscountMode = "pkr" | "percent";
 type LineDraft = {
   key: string;
@@ -29,7 +39,10 @@ type FormState = {
   numberSeeded: boolean;
   date: string;
   billingAddress: string;
-  paymentMethod: PaymentMethod;
+  paymentMethod: PaymentChoice;
+  // Split payment only: the bank account and the amount paid into it. "paid" is then the cash part.
+  bankAccount: string;
+  bankPaid: string;
   priceList: PriceList;
   otherCharges: string;
   discount: string;
@@ -55,6 +68,8 @@ function emptyForm(): FormState {
     date: todayInput(),
     billingAddress: "",
     paymentMethod: "cash",
+    bankAccount: "",
+    bankPaid: "",
     priceList: "retail",
     otherCharges: "",
     discount: "",
@@ -81,6 +96,7 @@ export function InvoiceFormPage() {
   const suggested = useQuery(api.invoices.suggestNumber);
   const parties = useQuery(api.parties.list);
   const products = useQuery(api.products.list);
+  const bankAccounts = useQuery(api.invoices.bankOptions);
   const createInvoice = useMutation(api.invoices.create);
   const updateInvoice = useMutation(api.invoices.update);
   const navigate = useNavigate();
@@ -93,6 +109,9 @@ export function InvoiceFormPage() {
   const [addingParty, setAddingParty] = useState(false);
 
   if (invoice && form.key !== invoice._id) {
+    const savedBank = invoice.bankPaid ?? 0;
+    const savedSplit = savedBank > 0;
+    const savedCash = Math.round((invoice.amountPaid - savedBank) * 100) / 100;
     setForm({
       key: invoice._id,
       walkIn: invoice.customerIsWalkIn,
@@ -101,14 +120,16 @@ export function InvoiceFormPage() {
       numberSeeded: true,
       date: millisToInput(invoice.date),
       billingAddress: invoice.billingAddress ?? "",
-      paymentMethod: invoice.paymentMethod ?? "cash",
+      paymentMethod: savedSplit ? splitPayment : (invoice.paymentMethod ?? "cash"),
+      bankAccount: invoice.bankAccount ?? "",
+      bankPaid: savedSplit ? String(savedBank) : "",
       priceList: invoice.priceList ?? "retail",
       otherCharges: invoice.otherCharges ? String(invoice.otherCharges) : "",
       discount: invoice.discount ? String(invoice.discount) : "",
       discountMode: invoice.discountMode ?? "pkr",
       invoiceMessage: invoice.invoiceMessage ?? "",
       statement: invoice.notes ?? "",
-      paid: invoice.amountPaid ? String(invoice.amountPaid) : "",
+      paid: savedSplit ? (savedCash > 0 ? String(savedCash) : "") : invoice.amountPaid ? String(invoice.amountPaid) : "",
       lines: invoice.lines.length
         ? invoice.lines.map((line, index) => ({
             key: `${invoice._id}-${index}`,
@@ -153,8 +174,16 @@ export function InvoiceFormPage() {
         : 0;
   const bill = Math.max(0, Math.round((subtotal + (Number.isFinite(charges) ? charges : 0) - discountAmount) * 100) / 100);
   const paidNow = moneyInput(active.paid);
+  const split = active.paymentMethod === splitPayment;
+  const bankNow = split ? moneyInput(active.bankPaid) : 0;
+  const paidCash = Number.isFinite(paidNow) ? paidNow : 0;
+  const paidBank = Number.isFinite(bankNow) ? bankNow : 0;
+  const paidTotal = Math.round((paidCash + paidBank) * 100) / 100;
+  const splitKey = active.bankAccount || (bankAccounts ?? [])[0]?.key || "";
+  const splitOption = (bankAccounts ?? []).find((option: BankOption) => option.key === splitKey);
+  const splitAccountLabel = splitOption ? bankOptionLabel(splitOption) : splitKey ? "Bank" : unassignedBankLabel;
   const dueBefore = user.role === "admin" && !active.walkIn ? (previousDue ?? 0) : 0;
-  const remaining = Math.round((dueBefore + bill - (Number.isFinite(paidNow) ? paidNow : 0)) * 100) / 100;
+  const remaining = Math.round((dueBefore + bill - paidTotal) * 100) / 100;
   const itemCount = active.lines.filter((line) => line.productId).length;
   const customerName = active.walkIn
     ? "Walk-in customer"
@@ -223,7 +252,14 @@ export function InvoiceFormPage() {
       setError("Paid amount must be zero or more.");
       return;
     }
-    if (paid - bill > 0.001) {
+    const bank = split ? moneyInput(form.bankPaid) : 0;
+    if (split) {
+      if (!Number.isFinite(bank) || bank <= 0) {
+        setError("Enter the amount paid by bank.");
+        return;
+      }
+    }
+    if (paid + bank - bill > 0.001) {
       setError("Paid amount is more than this bill.");
       return;
     }
@@ -235,7 +271,8 @@ export function InvoiceFormPage() {
       number: form.number.trim(),
       date,
       billingAddress: form.billingAddress,
-      paymentMethod: form.paymentMethod,
+      paymentMethod: split ? ("cash" as const) : (form.paymentMethod as PaymentMethod),
+      bankAccount: split ? splitKey || undefined : undefined,
       priceList: form.priceList,
       otherCharges: other,
       discount,
@@ -252,9 +289,14 @@ export function InvoiceFormPage() {
     };
     try {
       if (invoiceId) await updateInvoice({ id: invoiceId, ...payload });
-      else await createInvoice({ ...payload, amountPaid: paid });
+      else
+        await createInvoice({
+          ...payload,
+          amountPaid: Math.round((paid + bank) * 100) / 100,
+          bankPaid: split ? bank : undefined,
+        });
       if (printAfter) {
-        setSheet(form);
+        setSheet({ ...form, bankAccount: split ? splitKey : form.bankAccount });
         window.setTimeout(() => window.print(), 80);
       } else {
         navigate(afterSave);
@@ -353,6 +395,24 @@ export function InvoiceFormPage() {
               <dt>Total</dt>
               <dd>{formatMoney(bill)}</dd>
             </div>
+            {split ? (
+              <>
+                <div className="flex justify-between gap-3">
+                  <dt>Paid by bank ({splitAccountLabel})</dt>
+                  <dd>{formatMoney(paidBank)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>Paid in cash</dt>
+                  <dd>{formatMoney(paidCash)}</dd>
+                </div>
+                {bill - paidTotal > 0.001 ? (
+                  <div className="flex justify-between font-semibold">
+                    <dt>Balance due</dt>
+                    <dd>{formatMoney(Math.round((bill - paidTotal) * 100) / 100)}</dd>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
           </dl>
         </article>
       </div>
@@ -459,8 +519,9 @@ export function InvoiceFormPage() {
                   <select
                     aria-label="Payment method"
                     value={form.paymentMethod}
+                    disabled={Boolean(invoiceId) && form.paymentMethod === splitPayment}
                     onChange={(event) =>
-                      setForm((current) => ({ ...current, paymentMethod: event.target.value as PaymentMethod }))
+                      setForm((current) => ({ ...current, paymentMethod: event.target.value as PaymentChoice }))
                     }
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
                   >
@@ -469,6 +530,9 @@ export function InvoiceFormPage() {
                         {method.label}
                       </option>
                     ))}
+                    {form.paymentMethod === splitPayment || !invoiceId ? (
+                      <option value={splitPayment}>{splitPaymentLabel}</option>
+                    ) : null}
                   </select>
                 </label>
                 <label className="block">
@@ -812,8 +876,38 @@ export function InvoiceFormPage() {
               <p className="text-3xl font-bold text-[#1e4bb8]">{formatMoney(bill)}</p>
               <p className="text-xs text-slate-400">Pakistani rupee (PKR)</p>
             </div>
-            <label className="mt-4 flex items-center justify-between gap-3 text-sm">
-              <span className="text-slate-500">Paid · {paymentLabel(form.paymentMethod)}</span>
+            {split ? (
+              <div className="mt-4 space-y-2 text-sm">
+                <select
+                  aria-label="Bank account for the bank amount"
+                  value={splitKey}
+                  disabled={Boolean(invoiceId)}
+                  onChange={(event) => setForm((current) => ({ ...current, bankAccount: event.target.value }))}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 disabled:bg-slate-50"
+                >
+                  {!splitKey ? <option value="">{unassignedBankLabel}</option> : null}
+                  {splitKey && !splitOption ? <option value={splitKey}>Bank account</option> : null}
+                  {(bankAccounts ?? []).map((option: BankOption) => (
+                    <option key={option.key} value={option.key}>
+                      {bankOptionLabel(option)}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center justify-between gap-3">
+                  <span className="text-slate-500">Paid · Bank</span>
+                  <input
+                    aria-label="Amount paid by bank"
+                    inputMode="decimal"
+                    value={form.bankPaid}
+                    disabled={Boolean(invoiceId)}
+                    onChange={(event) => setForm((current) => ({ ...current, bankPaid: event.target.value }))}
+                    className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right text-sm outline-none focus:border-[#1e4bb8] disabled:bg-slate-50"
+                  />
+                </label>
+              </div>
+            ) : null}
+            <label className={`${split ? "mt-2" : "mt-4"} flex items-center justify-between gap-3 text-sm`}>
+              <span className="text-slate-500">Paid · {split ? "Cash" : paymentLabel(form.paymentMethod)}</span>
               <input
                 aria-label="Amount paid"
                 inputMode="decimal"
