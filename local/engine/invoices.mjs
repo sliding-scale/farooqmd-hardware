@@ -242,7 +242,7 @@ export const mutations = {
       bankPaid !== undefined
         ? resolveBankAccount("bank", args.bankAccount)
         : resolveBankAccount(args.paymentMethod, args.bankAccount);
-    if (bankPaid !== undefined && !bankAccount) throw new Error("Add a bank account first, then choose it for the bank amount.");
+    // With no bank account, the bank part of a split stays unassigned bank money.
     const id = insert("invoices", {
       number,
       customerId: customer._id,

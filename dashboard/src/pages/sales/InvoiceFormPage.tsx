@@ -14,6 +14,7 @@ import {
   paymentMethods,
   splitPayment,
   splitPaymentLabel,
+  unassignedBankLabel,
   type BankOption,
   type PaymentMethod,
 } from "./options";
@@ -180,7 +181,7 @@ export function InvoiceFormPage() {
   const paidTotal = Math.round((paidCash + paidBank) * 100) / 100;
   const splitKey = active.bankAccount || (bankAccounts ?? [])[0]?.key || "";
   const splitOption = (bankAccounts ?? []).find((option: BankOption) => option.key === splitKey);
-  const splitAccountLabel = splitOption ? bankOptionLabel(splitOption) : "Bank";
+  const splitAccountLabel = splitOption ? bankOptionLabel(splitOption) : splitKey ? "Bank" : unassignedBankLabel;
   const dueBefore = user.role === "admin" && !active.walkIn ? (previousDue ?? 0) : 0;
   const remaining = Math.round((dueBefore + bill - paidTotal) * 100) / 100;
   const itemCount = active.lines.filter((line) => line.productId).length;
@@ -253,10 +254,6 @@ export function InvoiceFormPage() {
     }
     const bank = split ? moneyInput(form.bankPaid) : 0;
     if (split) {
-      if (!splitKey) {
-        setError("Choose the bank account for the bank amount.");
-        return;
-      }
       if (!Number.isFinite(bank) || bank <= 0) {
         setError("Enter the amount paid by bank.");
         return;
@@ -275,7 +272,7 @@ export function InvoiceFormPage() {
       date,
       billingAddress: form.billingAddress,
       paymentMethod: split ? ("cash" as const) : (form.paymentMethod as PaymentMethod),
-      bankAccount: split ? splitKey : undefined,
+      bankAccount: split ? splitKey || undefined : undefined,
       priceList: form.priceList,
       otherCharges: other,
       discount,
@@ -533,7 +530,7 @@ export function InvoiceFormPage() {
                         {method.label}
                       </option>
                     ))}
-                    {form.paymentMethod === splitPayment || (!invoiceId && (bankAccounts ?? []).length > 0) ? (
+                    {form.paymentMethod === splitPayment || !invoiceId ? (
                       <option value={splitPayment}>{splitPaymentLabel}</option>
                     ) : null}
                   </select>
@@ -888,6 +885,7 @@ export function InvoiceFormPage() {
                   onChange={(event) => setForm((current) => ({ ...current, bankAccount: event.target.value }))}
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 disabled:bg-slate-50"
                 >
+                  {!splitKey ? <option value="">{unassignedBankLabel}</option> : null}
                   {splitKey && !splitOption ? <option value={splitKey}>Bank account</option> : null}
                   {(bankAccounts ?? []).map((option: BankOption) => (
                     <option key={option.key} value={option.key}>

@@ -12,6 +12,7 @@ import {
   priceListLabel,
   splitPayment,
   splitPaymentLabel,
+  unassignedBankLabel,
   type BankOption,
   type PaymentMethod,
 } from "./options";
@@ -253,7 +254,7 @@ export function PosPage() {
       paymentLabel: chosenPaymentLabel,
       cashReceived,
       bankPaid: split ? bankPart : undefined,
-      bankLabel: split && splitOption ? bankOptionLabel(splitOption) : undefined,
+      bankLabel: split ? (splitOption ? bankOptionLabel(splitOption) : unassignedBankLabel) : undefined,
       lines,
       otherCharges,
       notes,
@@ -294,10 +295,6 @@ export function PosPage() {
       return;
     }
     if (split) {
-      if (!splitKey) {
-        setError("Choose the bank account for the bank amount.");
-        return;
-      }
       if (!Number.isFinite(splitBank) || splitBank <= 0) {
         setError("Enter the amount paid by bank.");
         return;
@@ -501,7 +498,7 @@ export function PosPage() {
                     {method.label}
                   </option>
                 ))}
-                {(bankAccounts ?? []).length > 0 ? <option value={splitPayment}>{splitPaymentLabel}</option> : null}
+                <option value={splitPayment}>{splitPaymentLabel}</option>
                 {(bankAccounts ?? []).length > 0 ? (
                   <optgroup label="Bank accounts">
                     {(bankAccounts ?? []).map((option: BankOption) => (
@@ -529,6 +526,7 @@ export function PosPage() {
                   onChange={(event) => setSplitAccount(event.target.value)}
                   className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
                 >
+                  {!splitKey ? <option value="">{unassignedBankLabel}</option> : null}
                   {(bankAccounts ?? []).map((option: BankOption) => (
                     <option key={option.key} value={option.key}>
                       {bankOptionLabel(option)}

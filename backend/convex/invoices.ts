@@ -472,7 +472,7 @@ export const create = mutation({
         : args.paymentMethod === "cash"
           ? undefined
           : (args.bankAccount ?? (await resolveBankAccount(ctx, args.paymentMethod, undefined)));
-    if (bankPaid !== undefined && !bankAccount) throw new Error("Choose the bank account for the bank amount.");
+    // With no bank account, the bank part of a split stays unassigned bank money.
     const invoiceId = await ctx.db.insert("invoices", {
       number,
       customerId: customer._id,

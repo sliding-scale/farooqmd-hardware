@@ -9,6 +9,8 @@ export type PaymentMethod = (typeof paymentMethods)[number]["value"];
 // Split payment: part paid into one bank account, the rest in cash. Saved as "cash" plus a bank amount.
 export const splitPayment = "split";
 export const splitPaymentLabel = "Split (Cash + Bank)";
+// With no bank account added, the bank part of a split is kept as unassigned bank money.
+export const unassignedBankLabel = "Unassigned bank account";
 
 export function paymentLabel(value: string) {
   if (value === splitPayment) return splitPaymentLabel;
