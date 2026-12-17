@@ -11,15 +11,11 @@ export function PaymentSourceSelect({ source, className }: { source: PaymentSour
     >
       <option value="cash">Cash</option>
       <option value="bank">Bank</option>
-      {source.banks.length > 0 ? (
-        <optgroup label="Your bank accounts">
-          {source.banks.map((option) => (
-            <option key={option.key} value={`${ACCOUNT_PREFIX}${option.key}`}>
-              {bankOptionLabel(option)}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
+      {source.banks.map((option) => (
+        <option key={option.key} value={`${ACCOUNT_PREFIX}${option.key}`}>
+          {bankOptionLabel(option)}
+        </option>
+      ))}
     </select>
   );
 }

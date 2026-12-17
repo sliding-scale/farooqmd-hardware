@@ -499,15 +499,11 @@ export function PosPage() {
                   </option>
                 ))}
                 <option value={splitPayment}>{splitPaymentLabel}</option>
-                {(bankAccounts ?? []).length > 0 ? (
-                  <optgroup label="Bank accounts">
-                    {(bankAccounts ?? []).map((option: BankOption) => (
-                      <option key={option.key} value={`${accountPrefix}${option.key}`}>
-                        {bankOptionLabel(option)}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
+                {(bankAccounts ?? []).map((option: BankOption) => (
+                  <option key={option.key} value={`${accountPrefix}${option.key}`}>
+                    {bankOptionLabel(option)}
+                  </option>
+                ))}
               </select>
             </label>
             <input
