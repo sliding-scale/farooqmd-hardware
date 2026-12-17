@@ -6,9 +6,9 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "./format";
-import { paymentMethods, priceListLabel, refundLabel, type PaymentMethod } from "./options";
-import { BankSelect } from "../../components/BankSelect";
-import { useBankChoice } from "../../components/bankChoice";
+import { priceListLabel, refundLabel } from "./options";
+import { usePaymentSource } from "../../components/bankChoice";
+import { PaymentSourceSelect } from "../../components/PaymentSourceSelect";
 import { RowMenu } from "./RowMenu";
 
 type KindFilter = "all" | "invoice" | "payment" | "return";
@@ -38,8 +38,7 @@ export function InvoicesPage() {
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState("");
   const [payingId, setPayingId] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState<PaymentMethod>("cash");
-  const bankChoice = useBankChoice();
+  const paySource = usePaymentSource();
 
   const fromKey = inputDayKey(from);
   const toKey = inputDayKey(to);
@@ -83,8 +82,8 @@ export function InvoicesPage() {
     try {
       await markPaid({
         id: paying.id as Id<"invoices">,
-        method: payMethod,
-        bankName: payMethod === "cash" ? undefined : bankChoice.bankName || undefined,
+        method: paySource.method,
+        bankName: paySource.bankName,
       });
       setPayingId(null);
     } catch (caught) {
@@ -296,7 +295,7 @@ export function InvoicesPage() {
                                   label: "Mark as paid",
                                   onClick: () => {
                                     setActionError("");
-                                    setPayMethod("cash");
+                                    paySource.setValue("cash");
                                     setPayingId(row.id);
                                   },
                                 },
@@ -424,20 +423,11 @@ export function InvoicesPage() {
             <div className="mt-4 space-y-3">
               <label className="block">
                 <span className="text-xs font-medium tracking-wide text-slate-500">Payment method</span>
-                <select
-                  aria-label="Payment method"
-                  value={payMethod}
-                  onChange={(event) => setPayMethod(event.target.value as PaymentMethod)}
+                <PaymentSourceSelect
+                  source={paySource}
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-                >
-                  {paymentMethods.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
-              {payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Received into bank" /> : null}
             </div>
             {actionError ? <p className="mt-3 text-sm text-rose-600">{actionError}</p> : null}
             <div className="mt-5 flex justify-end gap-2">

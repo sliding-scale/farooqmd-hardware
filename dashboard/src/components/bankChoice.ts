@@ -36,3 +36,37 @@ export function useBankChoice(savedBankName?: string): BankChoice {
   const option = banks.find((item) => item.key === key);
   return { banks, key, setKey: setPicked, bankName: option ? bankNameFor(option, banks) : "" };
 }
+
+// One choice for how money moved: cash, bank with no account named, or one of the added accounts.
+export const ACCOUNT_PREFIX = "account:";
+
+export type PaymentSource = {
+  banks: BankOption[];
+  value: string;
+  setValue: (value: string) => void;
+  method: "cash" | "bank";
+  // The bank account's name to save; undefined for cash or plain "Bank".
+  bankName: string | undefined;
+};
+
+export function usePaymentSource(saved?: { method?: string; bankName?: string }): PaymentSource {
+  const options = useQuery(api.invoices.bankOptions);
+  const banks: BankOption[] = options ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const savedAccount = saved?.bankName
+    ? banks.find((option) => bankNameFor(option, banks).toLowerCase() === saved.bankName?.trim().toLowerCase())
+    : undefined;
+  const savedValue =
+    !saved?.method || saved.method === "cash" ? "cash" : savedAccount ? `${ACCOUNT_PREFIX}${savedAccount.key}` : "bank";
+  const value = picked ?? savedValue;
+  const account = value.startsWith(ACCOUNT_PREFIX)
+    ? banks.find((option) => option.key === value.slice(ACCOUNT_PREFIX.length))
+    : undefined;
+  return {
+    banks,
+    value,
+    setValue: setPicked,
+    method: value === "cash" ? "cash" : "bank",
+    bankName: account ? bankNameFor(account, banks) : undefined,
+  };
+}
