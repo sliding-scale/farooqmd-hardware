@@ -1,9 +1,9 @@
 import { api, useMutation } from "../../lib/localApi";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
+import { InlineAddName } from "../../components/InlineAddName";
 import { paymentMethods, type PaymentMethod } from "./paymentMethods";
 
 export type ExpenseDraft = {
@@ -55,7 +55,7 @@ export function ExpenseFormModal({
 }) {
   const create = useMutation(api.expenses.create);
   const update = useMutation(api.expenses.update);
-  const navigate = useNavigate();
+  const createCategory = useMutation(api.expenseCategories.create);
   const [date, setDate] = useState(expense ? millisToInput(expense.date) : todayInput());
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
@@ -158,16 +158,14 @@ export function ExpenseFormModal({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                navigate("/expenses/categories");
+            <InlineAddName
+              label="Add Category"
+              placeholder="Category name"
+              onCreate={async (newName) => {
+                const id = await createCategory({ name: newName });
+                setCategoryId(id);
               }}
-              className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
-            >
-              Add Category
-            </button>
+            />
           </label>
           <label className="block text-sm font-medium text-slate-800">
             Amount

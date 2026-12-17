@@ -1,9 +1,9 @@
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
+import { InlineAddName } from "../../components/InlineAddName";
 
 type Step = "info" | "pricing";
 
@@ -17,7 +17,8 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
   const brands = useQuery(api.brands.list);
   const nextCode = useQuery(api.products.suggestSku);
   const create = useMutation(api.products.create);
-  const navigate = useNavigate();
+  const createCategory = useMutation(api.categories.create);
+  const createBrand = useMutation(api.brands.create);
   const [step, setStep] = useState<Step>("info");
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");
@@ -45,14 +46,14 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
     if (nextCode && !skuTouched) setSku(nextCode);
   }, [nextCode, skuTouched]);
 
-  function openCategories() {
-    onClose();
-    navigate("/products/categories", { state: { add: true } });
+  async function addCategory(newName: string) {
+    const id = await createCategory({ name: newName, description: "" });
+    setCategoryId(id);
   }
 
-  function openBrands() {
-    onClose();
-    navigate("/products/brands", { state: { add: true } });
+  async function addBrand(newName: string) {
+    const id = await createBrand({ name: newName, description: "" });
+    setBrandId(id);
   }
 
   const infoReady =
@@ -247,13 +248,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={openCategories}
-                className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
-              >
-                Add Category
-              </button>
+              <InlineAddName label="Add Category" placeholder="Category name" onCreate={addCategory} />
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Brand
@@ -269,13 +264,7 @@ export function AddProductModal({ onClose }: { onClose: () => void }) {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={openBrands}
-                className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-700"
-              >
-                Add Brand
-              </button>
+              <InlineAddName label="Add Brand" placeholder="Brand name" onCreate={addBrand} />
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Unit of Measure
