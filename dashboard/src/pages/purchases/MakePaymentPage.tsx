@@ -10,6 +10,7 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, todayInput } from "../sales/format";
 import { paymentMethods, type PaymentMethod } from "../sales/options";
+import { Select } from "../../components/Select";
 
 type Clearance = "cleared" | "not_cleared";
 
@@ -154,7 +155,7 @@ export function MakePaymentPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <label className="block min-w-64 flex-1">
             <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Vendor</span>
-            <select
+            <Select
               aria-label="Vendor"
               value={draft.vendorId}
               onChange={(event) => setDraft({ ...emptyDraft(), vendorId: event.target.value, date: draft.date })}
@@ -166,7 +167,7 @@ export function MakePaymentPage() {
                   {party.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <div className="text-right">
             <p className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Vendor balance</p>
@@ -188,7 +189,7 @@ export function MakePaymentPage() {
           </label>
           <label className="block">
             <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Method</span>
-            <select
+            <Select
               aria-label="Payment method"
               value={draft.method}
               onChange={(event) => setDraft((current) => ({ ...current, method: event.target.value as PaymentMethod }))}
@@ -199,7 +200,7 @@ export function MakePaymentPage() {
                   {method.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="block">
             <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Reference #</span>
@@ -224,7 +225,7 @@ export function MakePaymentPage() {
           </label>
           <label className="block">
             <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Status</span>
-            <select
+            <Select
               aria-label="Payment status"
               value={draft.status}
               onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value as Clearance }))}
@@ -232,7 +233,7 @@ export function MakePaymentPage() {
             >
               <option value="cleared">Cleared</option>
               <option value="not_cleared">Not cleared</option>
-            </select>
+            </Select>
           </label>
           {needsBank ? (
             <BankSelect

@@ -295,4 +295,20 @@ export default defineSchema({
     openingAmount: v.number(),
     asOfDate: v.number(),
   }),
+
+  // Reconciliation tick and remark for one row of a party ledger. The ledger itself is worked
+  // out from invoices, payments, purchases and returns; only these marks are stored.
+  ledgerMarks: doc({
+    partyId: v.id("parties"),
+    side: v.union(v.literal("customer"), v.literal("vendor")),
+    sourceType: v.string(),
+    sourceId: v.string(),
+    // Which row of the source: "" for the document itself, "paid"/"paid-bank" for money taken
+    // with an invoice or bill, "refund" for the refund row of a return.
+    part: v.string(),
+    reconciled: v.boolean(),
+    remark: v.optional(v.string()),
+  })
+    .index("by_party", ["partyId"])
+    .index("by_source", ["sourceType", "sourceId"]),
 });

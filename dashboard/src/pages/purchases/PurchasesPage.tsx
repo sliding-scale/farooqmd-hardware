@@ -7,6 +7,7 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "../sales/format";
 import { RowMenu } from "../sales/RowMenu";
+import { Select } from "../../components/Select";
 
 type OrderFilter = "all" | "pending" | "received";
 type StatusFilter = "all" | "paid" | "partial" | "unpaid";
@@ -84,7 +85,7 @@ export function PurchasesPage() {
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
           />
         </label>
-        <select
+        <Select
           aria-label="Filter by order status"
           value={orderStatus}
           onChange={(event) => setOrderStatus(event.target.value as OrderFilter)}
@@ -93,8 +94,8 @@ export function PurchasesPage() {
           <option value="all">All orders</option>
           <option value="pending">Pending</option>
           <option value="received">Received</option>
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by payment status"
           value={paymentStatus}
           onChange={(event) => setPaymentStatus(event.target.value as StatusFilter)}
@@ -104,7 +105,7 @@ export function PurchasesPage() {
           <option value="paid">Paid</option>
           <option value="partial">Partially paid</option>
           <option value="unpaid">Unpaid</option>
-        </select>
+        </Select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-slate-500">
             From

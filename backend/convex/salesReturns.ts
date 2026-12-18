@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { returnCredit } from "./partyBalance";
 
 const refundMethod = v.union(v.literal("cash"), v.literal("transfer"), v.literal("credit"));
 
@@ -65,7 +66,7 @@ async function customerBalance(ctx: QueryCtx | MutationCtx, customerId: Id<"part
     .withIndex("by_customer", (q) => q.eq("customerId", customerId))
     .collect();
   const owed = invoices.reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
-  const returned = returns.reduce((sum, row) => sum + row.total, 0);
+  const returned = returnCredit("customer", returns);
   return Math.round(((party?.openingBalance ?? 0) + owed - returned) * 100) / 100;
 }
 

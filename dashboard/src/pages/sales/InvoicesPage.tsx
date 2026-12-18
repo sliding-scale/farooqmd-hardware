@@ -10,6 +10,7 @@ import { priceListLabel, refundLabel } from "./options";
 import { usePaymentSource } from "../../components/bankChoice";
 import { PaymentSourceSelect } from "../../components/PaymentSourceSelect";
 import { RowMenu } from "./RowMenu";
+import { Select } from "../../components/Select";
 
 type KindFilter = "all" | "invoice" | "payment" | "return";
 type StatusFilter = "all" | "paid" | "unpaid";
@@ -161,7 +162,7 @@ export function InvoicesPage() {
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none placeholder:text-slate-400 focus:border-blue-400"
           />
         </label>
-        <select
+        <Select
           aria-label="Filter by type"
           value={kind}
           onChange={(event) => setKind(event.target.value as KindFilter)}
@@ -171,8 +172,8 @@ export function InvoicesPage() {
           <option value="invoice">Invoice</option>
           <option value="payment">Payment</option>
           <option value="return">Returns</option>
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by status"
           value={status}
           onChange={(event) => setStatus(event.target.value as StatusFilter)}
@@ -181,7 +182,7 @@ export function InvoicesPage() {
           <option value="all">All statuses</option>
           <option value="paid">Paid</option>
           <option value="unpaid">Unpaid</option>
-        </select>
+        </Select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-slate-500">
             From

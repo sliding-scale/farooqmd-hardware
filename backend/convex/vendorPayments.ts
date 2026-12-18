@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { returnCredit } from "./partyBalance";
 
 const method = v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"));
 const clearanceStatus = v.union(v.literal("cleared"), v.literal("not_cleared"));
@@ -18,6 +19,11 @@ function money(value: number) {
 function readDate(value: number) {
   if (!Number.isFinite(value)) throw new Error("Choose a date.");
   return value;
+}
+
+// A purchase is "received" once its bill is fully paid, and "pending" while anything is due.
+function orderStatusFor(status: string) {
+  return status === "paid" ? ("received" as const) : ("pending" as const);
 }
 
 function paymentStatus(total: number, paid: number) {
@@ -67,7 +73,7 @@ export const openBills = query({
       .filter((bill) => bill.open > 0.001)
       .sort((a, b) => a.date - b.date || a.number.localeCompare(b.number));
     const owed = purchases.reduce((sum, purchase) => sum + (purchase.total - purchase.amountPaid), 0);
-    const returned = returns.reduce((sum, row) => sum + row.total, 0);
+    const returned = returnCredit("vendor", returns);
     return {
       name: party.name,
       balance: roundMoney(party.openingBalance + owed - returned),
@@ -153,6 +159,7 @@ export const record = mutation({
       await ctx.db.patch(purchase._id, {
         amountPaid,
         status: paymentStatus(purchase.total, amountPaid),
+        orderStatus: orderStatusFor(paymentStatus(purchase.total, amountPaid)),
       });
       await ctx.db.insert("payments", {
         number: await nextNumber(ctx),
@@ -192,6 +199,7 @@ export const remove = mutation({
         await ctx.db.patch(purchase._id, {
           amountPaid,
           status: paymentStatus(purchase.total, amountPaid),
+          orderStatus: orderStatusFor(paymentStatus(purchase.total, amountPaid)),
         });
       }
     }

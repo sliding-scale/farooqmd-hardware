@@ -1,4 +1,5 @@
 import { api, useQuery, useMutation } from "../../lib/localApi";
+import { ProductPicker } from "../../components/ProductPicker";
 import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -9,6 +10,7 @@ import { dateInputToMillis, errorMessage, formatDate, lineAmount, todayInput } f
 import { paymentMethods, type PaymentMethod } from "../sales/options";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
+import { Select } from "../../components/Select";
 
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
@@ -172,7 +174,7 @@ export function PayDuesPanel() {
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="block sm:col-span-3">
               <span className="text-xs font-medium tracking-wide text-slate-500">Vendor</span>
-              <select
+              <Select
                 aria-label="Vendor"
                 value={vendorId}
                 onChange={(event) => {
@@ -191,7 +193,7 @@ export function PayDuesPanel() {
                     {party.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="block">
               <span className="text-xs font-medium tracking-wide text-slate-500">Payment date</span>
@@ -205,7 +207,7 @@ export function PayDuesPanel() {
             </label>
             <label className="block">
               <span className="text-xs font-medium tracking-wide text-slate-500">Method</span>
-              <select
+              <Select
                 aria-label="Payment method"
                 value={method}
                 onChange={(event) => setMethod(event.target.value as PaymentMethod)}
@@ -216,7 +218,7 @@ export function PayDuesPanel() {
                     {item.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {method !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
             <label className="block">
@@ -264,7 +266,7 @@ export function PayDuesPanel() {
               </div>
               <label className="block">
                 <span className="sr-only">Bill</span>
-                <select
+                <Select
                   aria-label="Bill to add products to"
                   value={targetBill?.id ?? ""}
                   onChange={(event) => setChosenBillId(event.target.value)}
@@ -275,32 +277,26 @@ export function PayDuesPanel() {
                       {bill.number} · {formatDate(bill.date)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
             {lines.length > 0 ? (
               <div className="mt-3 space-y-2">
                 {lines.map((line) => (
                   <div key={line.key} className="grid grid-cols-[minmax(0,1fr)_5rem_6rem_6rem_2rem] items-center gap-2">
-                    <select
-                      aria-label="Product"
+                    <ProductPicker
                       value={line.productId}
-                      onChange={(event) => {
-                        const product = productOptions.find((item) => item._id === event.target.value);
+                      options={productOptions}
+                      placeholder="Select product..."
+                      onChange={(productId) => {
+                        const product = productOptions.find((item) => item._id === productId);
                         patchLine(line.key, {
-                          productId: event.target.value,
+                          productId,
                           cost: product ? String(product.costPrice) : "",
                         });
                       }}
-                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
-                    >
-                      <option value="">Select product...</option>
-                      {productOptions.map((product) => (
-                        <option key={product._id} value={product._id}>
-                          {product.name}
-                        </option>
-                      ))}
-                    </select>
+                      className="h-9 w-full min-w-0 px-2"
+                    />
                     <input
                       aria-label="Quantity"
                       inputMode="decimal"

@@ -31,6 +31,11 @@ export function nextCode(rows, field, pattern, prefix, width = 4) {
   return `${prefix}${String(max + 1).padStart(width, "0")}`;
 }
 
+// A purchase is "received" once its bill is fully paid, and "pending" while anything is due.
+export function orderStatusFor(paymentStatus) {
+  return paymentStatus === "paid" ? "received" : "pending";
+}
+
 export function statusFor(total, paid) {
   const due = Math.round((total - paid) * 100) / 100;
   if (due <= 0) return "paid";
@@ -96,4 +101,20 @@ export function resolveBankAccount(paymentMethod, requested, fallback) {
     if (key && options.some((option) => option.key === key)) return key;
   }
   return options[0]?.key;
+}
+
+// Returns that were paid back in cash or into a bank leave the party balance where it was:
+// the return credit and the refund cancel out. Only a store-credit return reduces what is owed.
+const refundedMethods = {
+  customer: ["cash", "transfer"],
+  vendor: ["cash", "bank", "transfer"],
+};
+
+export function isRefunded(side, refundMethod) {
+  return Boolean(refundMethod) && refundedMethods[side].includes(refundMethod);
+}
+
+// The part of these returns that counts against the party balance.
+export function returnCredit(side, returns) {
+  return returns.reduce((sum, row) => (isRefunded(side, row.refundMethod) ? sum : sum + row.total), 0);
 }

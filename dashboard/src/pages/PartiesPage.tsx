@@ -2,8 +2,9 @@ import { SlideTable } from "../components/SlideTable";
 import { api, useQuery, useMutation } from "../lib/localApi";
 import { MoreHorizontal, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { Id } from "../../../backend/convex/_generated/dataModel";
+import { useAuth } from "../lib/auth";
 import { errorMessage } from "./sales/format";
 import { PartyFormModal, type PartyDraft } from "./parties/PartyFormModal";
 import {
@@ -12,9 +13,24 @@ import {
   partyTypes,
   type PartyType,
 } from "./parties/partyTypes";
+import { Select } from "../components/Select";
 
 type TypeFilter = "all" | PartyType;
 type StatusFilter = "all" | "active" | "inactive";
+
+// Which ledgers a party has: a party that is both customer and vendor has two.
+function ledgerLinks(party: PartyDraft & { isWalkIn?: boolean }) {
+  const links: { label: string; to: string }[] = [];
+  if (party.isWalkIn) return links;
+  const both = party.type === "both";
+  if (party.type !== "vendor") {
+    links.push({ label: both ? "Customer ledger" : "View ledger", to: `/ledgers/customers?party=${party._id}` });
+  }
+  if (party.type !== "customer") {
+    links.push({ label: both ? "Vendor ledger" : "View ledger", to: `/ledgers/vendors?party=${party._id}` });
+  }
+  return links;
+}
 
 type MenuState = {
   id: Id<"parties">;
@@ -33,6 +49,9 @@ function matchesQuery(party: PartyDraft, query: string) {
 export function PartiesPage() {
   const parties = useQuery(api.parties.list);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user.role === "admin";
   const removeParty = useMutation(api.parties.remove);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -82,7 +101,9 @@ export function PartiesPage() {
       return;
     }
     const rect = button.getBoundingClientRect();
-    const menuHeight = 132;
+    const party = parties?.find((item) => item._id === partyId);
+    const extra = isAdmin && party ? ledgerLinks(party).length : 0;
+    const menuHeight = 132 + extra * 36;
     const top =
       rect.bottom + menuHeight > window.innerHeight
         ? rect.top - menuHeight
@@ -135,7 +156,7 @@ export function PartiesPage() {
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none placeholder:text-slate-400 focus:border-blue-400"
           />
         </label>
-        <select
+        <Select
           aria-label="Filter by type"
           value={typeFilter}
           onChange={(event) => setTypeFilter(event.target.value as TypeFilter)}
@@ -147,8 +168,8 @@ export function PartiesPage() {
               {partyTypeLabel[type]}
             </option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
@@ -157,7 +178,7 @@ export function PartiesPage() {
           <option value="all">All statuses</option>
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
-        </select>
+        </Select>
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
@@ -261,6 +282,22 @@ export function PartiesPage() {
             >
               View details
             </button>
+            {isAdmin
+              ? ledgerLinks(menuParty).map((link) => (
+                  <button
+                    key={link.to}
+                    type="button"
+                    role="menuitem"
+                    className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                    onClick={() => {
+                      setMenu(null);
+                      navigate(link.to);
+                    }}
+                  >
+                    {link.label}
+                  </button>
+                ))
+              : null}
             <button
               type="button"
               role="menuitem"
@@ -343,6 +380,18 @@ export function PartiesPage() {
               >
                 Close
               </button>
+              {isAdmin
+                ? ledgerLinks(details).map((link) => (
+                    <button
+                      key={link.to}
+                      type="button"
+                      onClick={() => navigate(link.to)}
+                      className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {link.label}
+                    </button>
+                  ))
+                : null}
               <button
                 type="button"
                 onClick={() => {

@@ -6,6 +6,7 @@ import * as expenses from "./engine/expenses.mjs";
 import * as finance from "./engine/finance.mjs";
 import * as invoices from "./engine/invoices.mjs";
 import * as parties from "./engine/parties.mjs";
+import * as partyLedger from "./engine/partyLedger.mjs";
 import * as products from "./engine/products.mjs";
 import * as purchaseReturns from "./engine/purchaseReturns.mjs";
 import * as purchases from "./engine/purchases.mjs";
@@ -22,6 +23,7 @@ const features = [
   finance,
   invoices,
   parties,
+  partyLedger,
   products,
   purchaseReturns,
   purchases,

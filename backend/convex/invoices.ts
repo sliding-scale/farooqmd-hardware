@@ -3,6 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { bankOptions as listBankOptions, resolveBankAccount } from "./bankKeys";
+import { returnCredit } from "./partyBalance";
 
 const lineArg = v.object({
   productId: v.id("products"),
@@ -404,7 +405,7 @@ export const balance = query({
     const owed = invoices
       .filter((invoice) => invoice._id !== args.exceptInvoiceId)
       .reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
-    const returned = returns.reduce((sum, row) => sum + row.total, 0);
+    const returned = returnCredit("customer", returns);
     return Math.round((party.openingBalance + owed - returned) * 100) / 100;
   },
 });

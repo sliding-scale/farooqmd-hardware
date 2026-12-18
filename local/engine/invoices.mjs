@@ -1,6 +1,7 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
 import { walkInParty } from "./parties.mjs";
 import {
+  returnCredit,
   bankOptions,
   detailLines,
   itemLabel,
@@ -136,9 +137,10 @@ export const queries = {
     const owed = all("invoices")
       .filter((invoice) => invoice.customerId === args.customerId && invoice._id !== args.exceptInvoiceId)
       .reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
-    const returned = all("salesReturns")
-      .filter((row) => row.customerId === args.customerId)
-      .reduce((sum, row) => sum + row.total, 0);
+    const returned = returnCredit(
+      "customer",
+      all("salesReturns").filter((row) => row.customerId === args.customerId),
+    );
     return Math.round((party.openingBalance + owed - returned) * 100) / 100;
   },
   "invoices:bankOptions"() {

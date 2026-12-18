@@ -1,5 +1,6 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
+import { ProductPicker } from "../../components/ProductPicker";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -9,6 +10,7 @@ import { dateInputToMillis, errorMessage, lineAmount, todayInput } from "../sale
 import { purchaseRefundMethods, purchaseReturnReasons, type PurchaseRefundMethod } from "../sales/options";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
+import { Select } from "../../components/Select";
 
 type LineDraft = {
   key: string;
@@ -49,7 +51,8 @@ export function NewPurchaseReturnPage() {
     .sort((a, b) => a.name.localeCompare(b.name));
   const returnAmount = lines.reduce((sum, line) => sum + (line.productId ? lineAmount(line.qty, line.rate) : 0), 0);
   const balanceReady = !vendorId || payables != null;
-  const after = (payables?.balance ?? 0) - returnAmount;
+  // A refund in cash or into a bank settles the return, so only credit lowers what the shop owes.
+  const after = (payables?.balance ?? 0) - (method === "credit" ? returnAmount : 0);
 
   function updateLine(key: string, patch: Partial<LineDraft>) {
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
@@ -123,7 +126,7 @@ export function NewPurchaseReturnPage() {
           <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
             <label className="block">
               <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Vendor</span>
-              <select
+              <Select
                 aria-label="Vendor"
                 value={vendorId}
                 onChange={(event) => setVendorId(event.target.value)}
@@ -135,7 +138,7 @@ export function NewPurchaseReturnPage() {
                     {party.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="block">
               <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Return date</span>
@@ -149,7 +152,7 @@ export function NewPurchaseReturnPage() {
             </label>
             <label className="block">
               <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Refund method</span>
-              <select
+              <Select
                 aria-label="Refund method"
                 value={method}
                 onChange={(event) => setMethod(event.target.value as PurchaseRefundMethod)}
@@ -160,7 +163,7 @@ export function NewPurchaseReturnPage() {
                     {item.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {refundToBank ? (
               <BankSelect
@@ -203,19 +206,12 @@ export function NewPurchaseReturnPage() {
                   {lines.map((line) => (
                     <tr key={line.key} className="border-t border-slate-100">
                       <td className="px-2 py-2">
-                        <select
-                          aria-label="Product"
+                        <ProductPicker
                           value={line.productId}
-                          onChange={(event) => chooseProduct(line.key, event.target.value)}
-                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
-                        >
-                          <option value="">Select...</option>
-                          {catalog.map((product) => (
-                            <option key={product._id} value={product._id}>
-                              {product.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={catalog}
+                          placeholder="Select..."
+                          onChange={(productId) => chooseProduct(line.key, productId)}
+                        />
                       </td>
                       <td className="px-2 py-2">
                         <input
@@ -239,7 +235,7 @@ export function NewPurchaseReturnPage() {
                         {formatMoney(line.productId ? lineAmount(line.qty, line.rate) : 0)}
                       </td>
                       <td className="px-2 py-2">
-                        <select
+                        <Select
                           aria-label="Reason"
                           value={line.reason}
                           onChange={(event) => updateLine(line.key, { reason: event.target.value })}
@@ -251,7 +247,7 @@ export function NewPurchaseReturnPage() {
                               {reason}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </td>
                       <td className="px-2 py-2 text-center">
                         <input
@@ -313,6 +309,12 @@ export function NewPurchaseReturnPage() {
                   {returnAmount > 0 ? `-${formatMoney(returnAmount)}` : formatMoney(0)}
                 </dd>
               </div>
+              {method !== "credit" && returnAmount > 0 ? (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-500">Refund received</dt>
+                  <dd className="font-medium text-emerald-600">+{formatMoney(returnAmount)}</dd>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
                 <dt className="text-slate-700">After return</dt>
                 <dd className="font-semibold text-slate-900">{balanceReady ? formatMoney(after) : "—"}</dd>

@@ -1,4 +1,5 @@
 import {
+  BookOpenText,
   LayoutDashboard,
   Package,
   Landmark,
@@ -123,6 +124,16 @@ export const pages: Page[] = [
     description: "Groups for expenses, such as rent, wages, or electricity.",
   },
   {
+    path: "/ledgers/customers",
+    title: "Customer Ledger",
+    description: "A customer's account: sales, receipts, returns and running balance.",
+  },
+  {
+    path: "/ledgers/vendors",
+    title: "Vendor Ledger",
+    description: "A vendor's account: purchases, payments, returns and running balance.",
+  },
+  {
     path: "/finance",
     title: "Finance",
     description: "Bank accounts and cash in hand.",
@@ -207,6 +218,15 @@ export const nav: NavItem[] = [
     children: [
       { label: "All Expenses", to: "/expenses" },
       { label: "Categories", to: "/expenses/categories" },
+    ],
+  },
+  {
+    kind: "group",
+    label: "Ledgers",
+    icon: BookOpenText,
+    children: [
+      { label: "Customer Ledger", to: "/ledgers/customers" },
+      { label: "Vendor Ledger", to: "/ledgers/vendors" },
     ],
   },
   { kind: "link", label: "Finance", to: "/finance", icon: Landmark },

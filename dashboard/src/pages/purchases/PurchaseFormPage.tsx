@@ -13,6 +13,7 @@ import { AddProductModal } from "../products/AddProductModal";
 import { paymentLabel, paymentMethods, type PaymentMethod } from "../sales/options";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
+import { Select } from "../../components/Select";
 
 type OrderStatus = "pending" | "received";
 
@@ -291,7 +292,7 @@ function PurchaseOrderForm() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
                   <span className="text-xs font-medium tracking-wide text-slate-500">Vendor</span>
-                  <select
+                  <Select
                     aria-label="Vendor"
                     value={form.vendorId}
                     onChange={(event) => {
@@ -311,7 +312,7 @@ function PurchaseOrderForm() {
                         {party.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label className="block">
                   <span className="text-xs font-medium tracking-wide text-slate-500">Billing address</span>
@@ -526,7 +527,7 @@ function PurchaseOrderForm() {
             <div className="mt-3 space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm">
               <label className="block">
                 <span className="text-xs font-medium tracking-wide text-slate-500">Payment method</span>
-                <select
+                <Select
                   aria-label="Payment method"
                   value={form.payMethod}
                   onChange={(event) =>
@@ -539,7 +540,7 @@ function PurchaseOrderForm() {
                       {item.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               {form.payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
               {alreadyPaid > 0 ? (

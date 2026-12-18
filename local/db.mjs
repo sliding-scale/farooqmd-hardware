@@ -44,6 +44,7 @@ const tables = [
   "bankAccounts",
   "financeMoves",
   "cashBooks",
+  "ledgerMarks",
 ];
 
 for (const table of tables) {
@@ -220,6 +221,7 @@ const foreignKeys = {
   purchaseReturns: ["vendorId", "purchaseId"],
   purchaseReturnLines: ["purchaseReturnId", "productId"],
   stockMovements: ["productId", "sourceId"],
+  ledgerMarks: ["partyId", "sourceId"],
   stockAdjustmentLines: ["adjustmentId", "productId"],
   expenses: ["categoryId"],
   financeMoves: ["accountId", "counterAccountId"],
