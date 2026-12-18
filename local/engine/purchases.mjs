@@ -154,7 +154,7 @@ export const queries = {
       "vendor",
       all("purchaseReturns").filter((row) => row.vendorId === args.vendorId),
     );
-    return { name: party.name, balance: Math.round((party.openingBalance + owed - returned) * 100) / 100 };
+    return { name: party.name, balance: Math.round(((party.vendorOpeningBalance ?? 0) + owed - returned) * 100) / 100 };
   },
 };
 

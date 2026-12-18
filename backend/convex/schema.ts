@@ -31,7 +31,10 @@ export default defineSchema({
     ),
     phone: v.optional(v.string()),
     address: v.optional(v.string()),
+    // Customer side: what the party owed the shop before its first record here (negative: an advance).
     openingBalance: v.number(),
+    // Vendor side: what the shop owed the party before its first record here (negative: an advance).
+    vendorOpeningBalance: v.optional(v.number()),
     notes: v.optional(v.string()),
     isWalkIn: v.boolean(),
     isActive: v.boolean(),

@@ -452,9 +452,10 @@ Admin only. **Customer Ledger** and **Vendor Ledger** show one party's account f
 
   Money taken at a POS sale shows as `Rcpt` rows with the invoice number (cash and bank parts of a split separately).
 - **Balance** is debit minus credit, shown in words: **Receivable** means the party owes the shop, **Payable** means the shop owes the party.
+- **Opening balance** (button or O): enter what was owed before the party's first record in the app, and who owes whom (for example "Customer owes you" or "You owe the customer (advance)"). It counts before every transaction, so it flows into every balance: the ledger, the invoice form's previous due, payables, and Pay dues/Make Payment. A party that is both customer and vendor has a separate opening balance on each side.
 - **Voucher popup:** click a voucher, double-click a row, or press Enter. Invoices and bills show their lines.
 - **Search** voucher, account or narration (F3). Filtered rows keep their true running balance.
-- **Keys:** ↑/↓ select a row · Enter opens it · F3 search · R refresh · P print · E export.
+- **Keys:** ↑/↓ select a row · Enter opens it · F3 search · O opening balance · R refresh · P print · E export.
 - **Print:** an A4 statement with the header repeated on each page. Save as PDF from the print dialog.
 - **Export:** a CSV that opens in Excel, with opening and closing rows.
 

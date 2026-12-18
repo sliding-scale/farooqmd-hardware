@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { bankKey } from "./bankKeys";
 import { isRefunded, returnCredit, type LedgerSide } from "./partyBalance";
 
@@ -311,8 +311,7 @@ function markKey(sourceType: string, sourceId: string, part: string) {
 // Opening balance of the party record, signed so receivable is positive.
 function partyOpening(party: Doc<"parties">, ledgerSide: LedgerSide) {
   if (ledgerSide === "customer") return party.openingBalance;
-  // A party that is both customer and vendor keeps its opening balance on the customer side.
-  return party.type === "vendor" ? -party.openingBalance : 0;
+  return -(party.vendorOpeningBalance ?? 0);
 }
 
 function assertSide(party: Doc<"parties"> | null, ledgerSide: LedgerSide): Doc<"parties"> {
@@ -397,6 +396,8 @@ export const statement = query({
         type: party.type,
         phone: party.phone ?? "",
         address: party.address ?? "",
+        // The opening balance saved on the party for this side (receivable positive).
+        opening: roundMoney(partyOpening(party, args.side)),
       },
       side: args.side,
       from: args.from,
@@ -442,5 +443,27 @@ export const parties = query({
         balance: roundMoney(partyOpening(party, args.side) + (open.get(party._id) ?? 0)),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+// Opening balance for one side of a party: what was owed before the party's first record here.
+// "receivable" means the party owed the shop; "payable" means the shop owed the party.
+export const setOpeningBalance = mutation({
+  args: {
+    partyId: v.id("parties"),
+    side,
+    amount: v.number(),
+    direction: v.union(v.literal("receivable"), v.literal("payable")),
+  },
+  handler: async (ctx, args) => {
+    const party = assertSide(await ctx.db.get(args.partyId), args.side);
+    if (!Number.isFinite(args.amount) || args.amount < 0) throw new Error("Amount must be zero or more.");
+    const amount = roundMoney(args.amount);
+    if (args.side === "customer") {
+      await ctx.db.patch(party._id, { openingBalance: args.direction === "receivable" ? amount : -amount });
+    } else {
+      await ctx.db.patch(party._id, { vendorOpeningBalance: args.direction === "payable" ? amount : -amount });
+    }
+    return null;
   },
 });

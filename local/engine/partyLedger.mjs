@@ -1,4 +1,4 @@
-import { all, get } from "../db.mjs";
+import { all, enqueue, get, patch } from "../db.mjs";
 import { bankKey, isRefunded, returnCredit } from "./shared.mjs";
 
 // A party ledger is worked out from the records the shop already keeps, so it always agrees
@@ -263,8 +263,7 @@ function markKey(sourceType, sourceId, part) {
 // Opening balance of the party record, signed so receivable is positive.
 function partyOpening(party, side) {
   if (side === "customer") return party.openingBalance ?? 0;
-  // A party that is both customer and vendor keeps its opening balance on the customer side.
-  return party.type === "vendor" ? -(party.openingBalance ?? 0) : 0;
+  return -(party.vendorOpeningBalance ?? 0);
 }
 
 function assertSide(party, side) {
@@ -346,6 +345,8 @@ export const queries = {
         type: party.type,
         phone: party.phone ?? "",
         address: party.address ?? "",
+        // The opening balance saved on the party for this side (receivable positive).
+        opening: roundMoney(partyOpening(party, side)),
       },
       side,
       from,
@@ -381,5 +382,25 @@ export const queries = {
         balance: roundMoney(partyOpening(party, side) + (open.get(party._id) ?? 0)),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  },
+};
+
+export const mutations = {
+  // Opening balance for one side of a party: what was owed before the party's first record here.
+  // "receivable" means the party owed the shop; "payable" means the shop owed the party.
+  "partyLedger:setOpeningBalance"(args) {
+    const side = requireSide(args.side);
+    const party = assertSide(get("parties", args.partyId), side);
+    const number = Number(args.amount);
+    if (!Number.isFinite(number) || number < 0) throw new Error("Amount must be zero or more.");
+    if (args.direction !== "receivable" && args.direction !== "payable") throw new Error("Choose who owes whom.");
+    const amount = Math.round(number * 100) / 100;
+    if (side === "customer") {
+      patch("parties", party._id, { openingBalance: args.direction === "receivable" ? amount : -amount });
+    } else {
+      patch("parties", party._id, { vendorOpeningBalance: args.direction === "payable" ? amount : -amount });
+    }
+    enqueue("partyLedger:setOpeningBalance", { partyId: party._id, side, amount, direction: args.direction }, party._id);
+    return null;
   },
 };

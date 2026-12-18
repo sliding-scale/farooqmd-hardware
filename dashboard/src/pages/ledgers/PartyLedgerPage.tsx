@@ -1,11 +1,12 @@
-import { Download, Printer, RefreshCw, Search, X } from "lucide-react";
+import { Download, Printer, RefreshCw, Scale, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { SearchSelect, type SearchOption } from "../../components/SearchSelect";
-import { api, useQuery } from "../../lib/localApi";
+import { api, useMutation, useQuery } from "../../lib/localApi";
+import { errorMessage } from "../sales/format";
 import {
   downloadText,
   formatAmount,
@@ -79,6 +80,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   const [showNarration, setShowNarration] = useState(true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detail, setDetail] = useState<LedgerRow | null>(null);
+  const [editingOpening, setEditingOpening] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
   const tableBox = useRef<HTMLDivElement>(null);
 
@@ -133,6 +135,9 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
       if (key === "r") {
         event.preventDefault();
         refresh();
+      } else if (key === "o" && current) {
+        event.preventDefault();
+        setEditingOpening(true);
       } else if (key === "p" && current) {
         event.preventDefault();
         window.print();
@@ -183,6 +188,13 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
           <p className="mt-1 text-sm text-slate-500">{text.description}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <ToolButton
+            onClick={() => setEditingOpening(true)}
+            disabled={!statement}
+            icon={<Scale className="size-4" />}
+            label="Opening balance"
+            shortcut="O"
+          />
           <ToolButton onClick={refresh} icon={<RefreshCw className="size-4" />} label="Refresh" shortcut="R" />
           <ToolButton
             onClick={printStatement}
@@ -436,10 +448,21 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
             </div>
           </div>
           <p className="mt-2 hidden text-xs text-slate-400 md:block">
-            ↑ ↓ move · Enter opens the voucher · F3 search · R refresh · P print · E export
+            ↑ ↓ move · Enter opens the voucher · F3 search · O opening balance · R refresh · P print · E export
           </p>
         </>
       )}
+
+      {editingOpening && statement ? (
+        <OpeningBalanceForm
+          key={statement.party.id}
+          partyId={statement.party.id}
+          partyName={statement.party.name}
+          side={side}
+          current={statement.party.opening}
+          onClose={() => setEditingOpening(false)}
+        />
+      ) : null}
 
       {detail && statement ? <VoucherDetail row={detail} side={side} onClose={() => setDetail(null)} /> : null}
 
@@ -512,6 +535,135 @@ function LedgerTableRow({
         </tr>
       ) : null}
     </>
+  );
+}
+
+const openingChoices: Record<LedgerSide, { value: "receivable" | "payable"; label: string }[]> = {
+  customer: [
+    { value: "receivable", label: "Customer owes you" },
+    { value: "payable", label: "You owe the customer (advance)" },
+  ],
+  vendor: [
+    { value: "payable", label: "You owe the vendor" },
+    { value: "receivable", label: "Vendor owes you (advance)" },
+  ],
+};
+
+// The amount owed before the party's first record in this app. It counts before every transaction.
+function OpeningBalanceForm({
+  partyId,
+  partyName,
+  side,
+  current,
+  onClose,
+}: {
+  partyId: Id<"parties">;
+  partyName: string;
+  side: LedgerSide;
+  current: number;
+  onClose: () => void;
+}) {
+  const save = useMutation(api.partyLedger.setOpeningBalance);
+  const normal = side === "customer" ? "receivable" : "payable";
+  const [amount, setAmount] = useState(() => (Math.abs(current) < 0.005 ? "" : String(Math.abs(current))));
+  const [direction, setDirection] = useState<"receivable" | "payable">(() =>
+    Math.abs(current) < 0.005 ? normal : current > 0 ? "receivable" : "payable",
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function submit() {
+    const value = amount.trim() === "" ? 0 : Number(amount.replace(/,/g, ""));
+    if (!Number.isFinite(value) || value < 0) {
+      setError("Enter an amount of zero or more.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await save({ partyId, side, amount: value, direction });
+      onClose();
+    } catch (caught) {
+      setError(errorMessage(caught, "Could not save the opening balance."));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={onClose}>
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="opening-title"
+        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+        onMouseDown={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <h2 id="opening-title" className="text-lg font-semibold text-slate-900">
+          Opening balance
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          What was owed with {partyName} before their first record in this app. It is counted before every
+          transaction in the {side} ledger.
+        </p>
+        <label className="mt-4 block">
+          <span className="text-xs font-medium text-slate-500">Amount (Rs.)</span>
+          <input
+            autoFocus
+            inputMode="decimal"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            placeholder="0.00"
+            className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-800 tabular-nums outline-none focus:border-blue-400"
+          />
+        </label>
+        <fieldset className="mt-4">
+          <legend className="text-xs font-medium text-slate-500">Who owes whom</legend>
+          <div className="mt-1 space-y-2">
+            {openingChoices[side].map((choice) => (
+              <label key={choice.value} className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="radio"
+                  name="opening-direction"
+                  checked={direction === choice.value}
+                  onChange={() => setDirection(choice.value)}
+                  className="size-4"
+                />
+                {choice.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+        <div className="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+          >
+            {saving ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

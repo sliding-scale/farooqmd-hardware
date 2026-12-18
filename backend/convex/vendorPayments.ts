@@ -76,7 +76,7 @@ export const openBills = query({
     const returned = returnCredit("vendor", returns);
     return {
       name: party.name,
-      balance: roundMoney(party.openingBalance + owed - returned),
+      balance: roundMoney((party.vendorOpeningBalance ?? 0) + owed - returned),
       bills,
     };
   },

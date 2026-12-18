@@ -13,7 +13,7 @@ export const queries = {
     const open = owed.reduce((sum, purchase) => sum + (purchase.total - purchase.amountPaid), 0);
     return {
       name: party.name,
-      balance: Math.round((party.openingBalance + open - returned) * 100) / 100,
+      balance: Math.round(((party.vendorOpeningBalance ?? 0) + open - returned) * 100) / 100,
       bills: owed
         .map((purchase) => ({
           id: purchase._id,
