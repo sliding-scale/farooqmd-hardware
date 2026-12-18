@@ -225,7 +225,7 @@ Output is in `release/`: `FarooqMD Hardware.exe` and `FarooqMD Hardware Setup.ex
 | Create Purchase Order, Pay dues, Make Payment, Purchase Returns | ✔ | ✔ |
 | All Purchase Orders, Vendor Transactions | ✔ | ✘ |
 | Expenses and expense categories | ✔ | ✔ |
-| Customer and vendor ledgers | ✔ | ✘ (also blocked by the server) |
+| Customer and vendor ledgers | ✔ | ✔ |
 | Finance | ✔ | ✘ (also blocked by the server) |
 | Administration (users) | ✔ | ✘ (also blocked by the server) |
 | Invoices in global search | ✔ | ✘ |
@@ -273,7 +273,7 @@ A worker who opens a page they are not allowed is sent to POS.
 - View details, edit, delete (with confirmation).
 - A built-in **Walk-in customer** is created automatically for counter sales and cannot be deleted.
 - Parties can also be added on the spot from the invoice form ("+").
-- **View ledger** (admin): from the row ⋯ menu or the details dialog. A party that is both customer and vendor has two ledgers.
+- **View ledger**: from the row ⋯ menu or the details dialog. A party that is both customer and vendor has two ledgers.
 
 ### Products
 
@@ -436,7 +436,7 @@ A worker who opens a page they are not allowed is sent to POS.
 
 ### Ledgers (customer and vendor accounts)
 
-Admin only. **Customer Ledger** and **Vendor Ledger** show one party's account for a date range, laid out like a desktop accounting statement.
+Open to admins and workers. **Customer Ledger** and **Vendor Ledger** show one party's account for a date range, laid out like a desktop accounting statement.
 
 - **Pick** a party (searchable; each shows its balance) and a date range: From/To or This month, Last month, This year (1 July – 30 June), All. The party and range are kept in the URL.
 - **Heading:** "Account : NAME [CODE]", the period, and "Opening Bal. = Rs X Receivable/Payable". Cards for opening balance, total debit, total credit and closing balance.
@@ -453,6 +453,8 @@ Admin only. **Customer Ledger** and **Vendor Ledger** show one party's account f
   Money taken at a POS sale shows as `Rcpt` rows with the invoice number (cash and bank parts of a split separately).
 - **Balance** is debit minus credit, shown in words: **Receivable** means the party owes the shop, **Payable** means the shop owes the party.
 - **Opening balance** (button or O): enter what was owed before the party's first record in the app, and who owes whom (for example "Customer owes you" or "You owe the customer (advance)"). It counts before every transaction, so it flows into every balance: the ledger, the invoice form's previous due, payables, and Pay dues/Make Payment. A party that is both customer and vendor has a separate opening balance on each side.
+- **Create from the ledger:** once a party is chosen, buttons open a form for that party inside the ledger page, with the party filled in. Customer side: **New invoice**, **POS sale**, **Receipt**, **Sales return**. Vendor side: **Purchase order**, **Payment**, **Purchase return**. Saving returns to the refreshed ledger; **Back to … ledger** leaves without saving. The POS stays open after each sale so several can be rung up. Keyboard shortcuts pause while a form is open.
+- **Receipt:** money received from a customer against their unpaid invoices (oldest first). Type the total and it is spread across the invoices, or enter an amount per invoice. Each invoice part is saved as its own payment (`PMT-####`, cash, bank or transfer), so it appears in the ledger, Finance and the invoice's paid amount (`invoices:receivePayment`).
 - **Voucher popup:** click a voucher, double-click a row, or press Enter. Invoices and bills show their lines.
 - **Search** voucher, account or narration (F3). Filtered rows keep their true running balance.
 - **Keys:** ↑/↓ select a row · Enter opens it · F3 search · O opening balance · R refresh · P print · E export.
@@ -605,7 +607,7 @@ Served on `127.0.0.1:4180` in development and `127.0.0.1:47180` when packaged.
 | `GET` | `/files/:id` | Stored image |
 | `GET` | `/*` | The embedded dashboard (packaged build only) |
 
-`users:*`, `finance:*` and `partyLedger:*` calls are refused for non-admins.
+`users:*` and `finance:*` calls are refused for non-admins.
 
 ---
 

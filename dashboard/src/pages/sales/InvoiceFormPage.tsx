@@ -92,7 +92,9 @@ function moneyInput(value: string) {
   return Number.isFinite(amount) ? amount : Number.NaN;
 }
 
-export function InvoiceFormPage() {
+// partyId and onDone let another screen (the customer ledger) open this form for one customer
+// and get control back after saving, instead of going to the invoice list.
+export function InvoiceFormPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const [params] = useSearchParams();
   const rawId = params.get("id");
   const invoiceId = rawId ? (rawId as Id<"invoices">) : undefined;
@@ -106,6 +108,8 @@ export function InvoiceFormPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const afterSave = user.role === "worker" ? "/sales/pos" : "/sales/invoices";
+  const finish = () => (onDone ? onDone() : navigate(afterSave));
+  const [seededParty, setSeededParty] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -150,6 +154,12 @@ export function InvoiceFormPage() {
       next: invoice.lines.length + 1,
     });
   }
+  if (partyId && !invoiceId && !seededParty && parties) {
+    const party = parties.find((item) => item._id === partyId);
+    setSeededParty(true);
+    if (party) setForm((current) => ({ ...current, walkIn: false, customerId: party._id, billingAddress: party.address ?? "" }));
+  }
+
   if (!invoiceId && suggested && !form.numberSeeded) {
     setForm((current) => ({ ...current, number: suggested, numberSeeded: true }));
   }
@@ -326,7 +336,7 @@ export function InvoiceFormPage() {
         setSheet({ ...form, bankAccount: split ? splitKey : form.bankAccount });
         window.setTimeout(() => window.print(), 80);
       } else {
-        navigate(afterSave);
+        finish();
       }
       setSaving(false);
     } catch (caught) {
@@ -341,15 +351,15 @@ export function InvoiceFormPage() {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Invoice {sheet.number}</h1>
-            <p className="mt-1 text-sm text-slate-500">Saved. Print this bill or go back to the list.</p>
+            <p className="mt-1 text-sm text-slate-500">Saved. Print this bill or go back to the {onDone ? "ledger" : "list"}.</p>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => navigate(afterSave)}
+              onClick={finish}
               className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              {user.role === "worker" ? "Back to POS" : "Back to invoices"}
+              {onDone ? "Back to ledger" : user.role === "worker" ? "Back to POS" : "Back to invoices"}
             </button>
             <button
               type="button"

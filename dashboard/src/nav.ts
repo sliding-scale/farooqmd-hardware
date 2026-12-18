@@ -235,6 +235,8 @@ export const nav: NavItem[] = [
 
 const workerPaths = new Set([
   "/dashboard",
+  "/ledgers/customers",
+  "/ledgers/vendors",
   "/parties",
   "/products",
   "/products/adjustments",

@@ -141,7 +141,8 @@ function QtyInput({ label, qty, onCommit }: { label: string; qty: number; onComm
   );
 }
 
-export function PosPage() {
+// partyId lets another screen (the customer ledger) open the POS with that customer chosen.
+export function PosPage({ partyId }: { partyId?: string } = {}) {
   const products = useQuery(api.products.list);
   const categories = useQuery(api.categories.list);
   const parties = useQuery(api.parties.list);
@@ -166,6 +167,17 @@ export function PosPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [seededParty, setSeededParty] = useState(false);
+
+  if (partyId && !seededParty && parties) {
+    const party = parties.find((item) => item._id === partyId);
+    setSeededParty(true);
+    if (party) {
+      setWalkIn(false);
+      setCustomerId(party._id);
+      setBillingAddress(party.address ?? "");
+    }
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);

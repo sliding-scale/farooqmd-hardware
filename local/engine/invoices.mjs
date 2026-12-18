@@ -106,6 +106,28 @@ function paidWith(args) {
 }
 
 export const queries = {
+  // A customer's unpaid invoices, oldest first, for taking a receipt against them.
+  "invoices:openInvoices"(args) {
+    const party = get("parties", args.customerId);
+    if (!party || party.type === "vendor" || party.isWalkIn) return null;
+    const invoices = all("invoices").filter((invoice) => invoice.customerId === party._id);
+    const owed = invoices.reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
+    const returned = returnCredit("customer", all("salesReturns").filter((row) => row.customerId === party._id));
+    return {
+      name: party.name,
+      balance: Math.round(((party.openingBalance ?? 0) + owed - returned) * 100) / 100,
+      invoices: invoices
+        .map((invoice) => ({
+          id: invoice._id,
+          number: invoice.number,
+          date: invoice.date,
+          total: invoice.total,
+          open: Math.round((invoice.total - invoice.amountPaid) * 100) / 100,
+        }))
+        .filter((invoice) => invoice.open > 0.001)
+        .sort((a, b) => a.date - b.date || a.number.localeCompare(b.number)),
+    };
+  },
   "invoices:suggestNumber"() {
     return nextCode(all("invoices"), "number", /^INV-(\d+)$/, "INV-");
   },
@@ -395,6 +417,38 @@ export const mutations = {
     for (const payment of all("payments").filter((row) => row.invoiceId === invoice._id)) remove("payments", payment._id);
     remove("invoices", invoice._id);
     enqueue("invoices:remove", args, null, touched);
+    return null;
+  },
+  // Money received from a customer, split across their unpaid invoices. Each part is its own payment.
+  "invoices:receivePayment"(args) {
+    const customer = get("parties", args.customerId);
+    if (!customer || customer.type === "vendor" || customer.isWalkIn) throw new Error("Choose a customer.");
+    if (!Number.isFinite(args.date)) throw new Error("Choose a date.");
+    if (!args.lines?.length) throw new Error("Choose an invoice to receive against.");
+    if (!["cash", "bank", "transfer"].includes(args.method)) throw new Error("Choose a payment method.");
+    for (const line of args.lines) {
+      const amount = Number(line.amount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("Amount must be more than zero.");
+      const invoice = get("invoices", line.invoiceId);
+      if (!invoice || invoice.customerId !== customer._id) throw new Error("That invoice is not for this customer.");
+      const open = Math.round((invoice.total - invoice.amountPaid) * 100) / 100;
+      if (amount - open > 0.001) throw new Error(`${invoice.number} only has ${open} left to pay.`);
+      const amountPaid = Math.round((invoice.amountPaid + amount) * 100) / 100;
+      patch("invoices", invoice._id, { amountPaid, status: statusFor(invoice.total, amountPaid) });
+      insert("payments", {
+        number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+        partyId: customer._id,
+        direction: "in",
+        amount: Math.round(amount * 100) / 100,
+        date: args.date,
+        invoiceId: invoice._id,
+        note: args.note?.trim() || undefined,
+        method: args.method,
+        reference: args.reference?.trim() || undefined,
+        bankName: args.method === "cash" ? undefined : args.bankName?.trim() || undefined,
+      }, { dirty: 0 });
+    }
+    enqueue("invoices:receivePayment", args, null);
     return null;
   },
   "invoices:removePayment"(args) {

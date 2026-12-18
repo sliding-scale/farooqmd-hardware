@@ -25,12 +25,14 @@ function blankLine(key: string): LineDraft {
   return { key, productId: "", qty: "1", rate: "", reason: "", deduct: true };
 }
 
-export function NewPurchaseReturnPage() {
+// partyId and onDone let another screen (the vendor ledger) open this form for one vendor.
+export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const parties = useQuery(api.parties.list);
   const products = useQuery(api.products.list);
   const createReturn = useMutation(api.purchaseReturns.create);
   const navigate = useNavigate();
-  const [vendorId, setVendorId] = useState("");
+  const [vendorId, setVendorId] = useState(partyId ?? "");
+  const finish = () => (onDone ? onDone() : navigate("/purchases/returns"));
   const [date, setDate] = useState(() => todayInput());
   const [method, setMethod] = useState<PurchaseRefundMethod>("credit");
   const bankChoice = useBankChoice();
@@ -107,7 +109,7 @@ export function NewPurchaseReturnPage() {
           deduct: line.deduct,
         })),
       });
-      navigate("/purchases/returns");
+      finish();
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this return."));
       setSaving(false);
@@ -332,7 +334,7 @@ export function NewPurchaseReturnPage() {
           </button>
           <button
             type="button"
-            onClick={() => navigate("/purchases/returns")}
+            onClick={finish}
             className="h-11 w-full rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             Cancel

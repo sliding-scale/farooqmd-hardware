@@ -140,10 +140,6 @@ const server = createServer(async (request, response) => {
         send(response, 403, { error: "Only the admin can open finance." });
         return;
       }
-      if (name.startsWith("partyLedger:") && user.role !== "admin") {
-        send(response, 403, { error: "Only the admin can open ledgers." });
-        return;
-      }
       const value = url.pathname === "/query" ? query(name, payload.args ?? {}) : runMutation(name, payload.args ?? {});
       send(response, 200, { value });
       return;

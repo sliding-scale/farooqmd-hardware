@@ -4,7 +4,6 @@ import { MoreHorizontal, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Id } from "../../../backend/convex/_generated/dataModel";
-import { useAuth } from "../lib/auth";
 import { errorMessage } from "./sales/format";
 import { PartyFormModal, type PartyDraft } from "./parties/PartyFormModal";
 import {
@@ -50,8 +49,6 @@ export function PartiesPage() {
   const parties = useQuery(api.parties.list);
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const isAdmin = user.role === "admin";
   const removeParty = useMutation(api.parties.remove);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -102,7 +99,7 @@ export function PartiesPage() {
     }
     const rect = button.getBoundingClientRect();
     const party = parties?.find((item) => item._id === partyId);
-    const extra = isAdmin && party ? ledgerLinks(party).length : 0;
+    const extra = party ? ledgerLinks(party).length : 0;
     const menuHeight = 132 + extra * 36;
     const top =
       rect.bottom + menuHeight > window.innerHeight
@@ -282,22 +279,20 @@ export function PartiesPage() {
             >
               View details
             </button>
-            {isAdmin
-              ? ledgerLinks(menuParty).map((link) => (
-                  <button
-                    key={link.to}
-                    type="button"
-                    role="menuitem"
-                    className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                    onClick={() => {
-                      setMenu(null);
-                      navigate(link.to);
-                    }}
-                  >
-                    {link.label}
-                  </button>
-                ))
-              : null}
+            {ledgerLinks(menuParty).map((link) => (
+                <button
+                  key={link.to}
+                  type="button"
+                  role="menuitem"
+                  className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                  onClick={() => {
+                    setMenu(null);
+                    navigate(link.to);
+                  }}
+                >
+                  {link.label}
+                </button>
+              ))}
             <button
               type="button"
               role="menuitem"
@@ -380,18 +375,16 @@ export function PartiesPage() {
               >
                 Close
               </button>
-              {isAdmin
-                ? ledgerLinks(details).map((link) => (
-                    <button
-                      key={link.to}
-                      type="button"
-                      onClick={() => navigate(link.to)}
-                      className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      {link.label}
-                    </button>
-                  ))
-                : null}
+              {ledgerLinks(details).map((link) => (
+                  <button
+                    key={link.to}
+                    type="button"
+                    onClick={() => navigate(link.to)}
+                    className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    {link.label}
+                  </button>
+                ))}
               <button
                 type="button"
                 onClick={() => {

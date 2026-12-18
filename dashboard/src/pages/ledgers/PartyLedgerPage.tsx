@@ -1,4 +1,17 @@
-import { Download, Printer, RefreshCw, Scale, Search, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Banknote,
+  Download,
+  FilePlus2,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  Search,
+  ShoppingCart,
+  Truck,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
@@ -7,6 +20,13 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { SearchSelect, type SearchOption } from "../../components/SearchSelect";
 import { api, useMutation, useQuery } from "../../lib/localApi";
 import { errorMessage } from "../sales/format";
+import { InvoiceFormPage } from "../sales/InvoiceFormPage";
+import { NewReturnPage } from "../sales/NewReturnPage";
+import { PosPage } from "../sales/PosPage";
+import { ReceiptForm } from "../sales/ReceiptForm";
+import { MakePaymentPage } from "../purchases/MakePaymentPage";
+import { NewPurchaseReturnPage } from "../purchases/NewPurchaseReturnPage";
+import { PurchaseOrderForm } from "../purchases/PurchaseFormPage";
 import {
   downloadText,
   formatAmount,
@@ -22,6 +42,23 @@ import {
   type LedgerSide,
   type QuickRange,
 } from "./ledgerFormat";
+
+// Forms that can be opened from the ledger for the chosen party, without leaving the page.
+type LedgerAction = "invoice" | "pos" | "receipt" | "salesReturn" | "purchase" | "payment" | "purchaseReturn";
+
+const ledgerActions: Record<LedgerSide, { value: LedgerAction; label: string; icon: ReactNode }[]> = {
+  customer: [
+    { value: "invoice", label: "New invoice", icon: <FilePlus2 className="size-4" /> },
+    { value: "pos", label: "POS sale", icon: <ShoppingCart className="size-4" /> },
+    { value: "receipt", label: "Receipt", icon: <Banknote className="size-4" /> },
+    { value: "salesReturn", label: "Sales return", icon: <RotateCcw className="size-4" /> },
+  ],
+  vendor: [
+    { value: "purchase", label: "Purchase order", icon: <Truck className="size-4" /> },
+    { value: "payment", label: "Payment", icon: <Banknote className="size-4" /> },
+    { value: "purchaseReturn", label: "Purchase return", icon: <RotateCcw className="size-4" /> },
+  ],
+};
 
 type Statement = FunctionReturnType<typeof api.partyLedger.statement>;
 type LedgerRow = Statement["rows"][number];
@@ -81,6 +118,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detail, setDetail] = useState<LedgerRow | null>(null);
   const [editingOpening, setEditingOpening] = useState(false);
+  const [action, setAction] = useState<LedgerAction | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const tableBox = useRef<HTMLDivElement>(null);
 
@@ -116,12 +154,14 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   }
 
   // Keys as in desktop accounting software: F3 search, R refresh, P print, E export, arrows and Enter.
-  const keyState = useRef({ visible, selectedKey, statement });
+  const keyState = useRef({ visible, selectedKey, statement, action });
   useEffect(() => {
-    keyState.current = { visible, selectedKey, statement };
+    keyState.current = { visible, selectedKey, statement, action };
   });
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      // A form opened from the ledger has the screen; its keys are its own.
+      if (keyState.current.action) return;
       if (event.key === "F3") {
         event.preventDefault();
         searchBox.current?.focus();
@@ -179,6 +219,34 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   }));
 
   const loading = known && !badRange && !statement;
+
+  function finishAction() {
+    setAction(null);
+    refresh();
+  }
+
+  if (action && known) {
+    const name = statement?.party.name ?? parties?.find((party) => party.id === partyId)?.name ?? text.party;
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => setAction(null)}
+          className="mb-4 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="size-4" />
+          Back to {name} ledger
+        </button>
+        {action === "invoice" ? <InvoiceFormPage partyId={partyId} onDone={finishAction} /> : null}
+        {action === "pos" ? <PosPage partyId={partyId} /> : null}
+        {action === "receipt" ? <ReceiptForm customerId={partyId} onDone={finishAction} /> : null}
+        {action === "salesReturn" ? <NewReturnPage partyId={partyId} onDone={finishAction} /> : null}
+        {action === "purchase" ? <PurchaseOrderForm partyId={partyId} onDone={finishAction} /> : null}
+        {action === "payment" ? <MakePaymentPage partyId={partyId} onDone={finishAction} /> : null}
+        {action === "purchaseReturn" ? <NewPurchaseReturnPage partyId={partyId} onDone={finishAction} /> : null}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -269,6 +337,23 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
           })}
         </div>
       </div>
+
+      {known ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-500">Create for this {text.party}:</span>
+          {ledgerActions[side].map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => setAction(item.value)}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#1e4bb8] px-3 py-2 text-sm font-medium text-white hover:bg-[#183f9a]"
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {badRange ? <p className="mt-3 text-sm text-rose-600">The From date must be on or before the To date.</p> : null}
 

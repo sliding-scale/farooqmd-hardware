@@ -105,7 +105,9 @@ export function PurchaseFormPage() {
   );
 }
 
-function PurchaseOrderForm() {
+// partyId and onDone let another screen (the vendor ledger) open this form for one vendor
+// and get control back after saving.
+export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const [params] = useSearchParams();
   const rawId = params.get("id");
   const purchaseId = rawId ? (rawId as Id<"purchases">) : undefined;
@@ -124,6 +126,13 @@ function PurchaseOrderForm() {
   const [addingProduct, setAddingProduct] = useState(false);
   // A product just created here; it is put on a line once the product list includes it.
   const [newProductId, setNewProductId] = useState("");
+
+  const [seededParty, setSeededParty] = useState(false);
+  if (partyId && !purchaseId && !seededParty && parties) {
+    const party = parties.find((item) => item._id === partyId);
+    setSeededParty(true);
+    if (party) setForm((current) => ({ ...current, vendorId: party._id, billingAddress: party.address ?? "" }));
+  }
 
   if (purchase && form.key !== purchase._id) {
     setForm({
@@ -265,7 +274,8 @@ function PurchaseOrderForm() {
     try {
       if (purchaseId) await updatePurchase({ id: purchaseId, ...payload });
       else await createPurchase(payload);
-      navigate(user.role === "worker" ? "/dashboard" : "/purchases");
+      if (onDone) onDone();
+      else navigate(user.role === "worker" ? "/dashboard" : "/purchases");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this purchase order."));
       setSaving(false);

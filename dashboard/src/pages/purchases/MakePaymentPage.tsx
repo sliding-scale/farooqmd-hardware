@@ -46,9 +46,10 @@ function amountOf(value: string) {
   return Number.isFinite(amount) ? amount : Number.NaN;
 }
 
-export function MakePaymentPage() {
+// partyId and onDone let another screen (the vendor ledger) open this form for one vendor.
+export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const parties = useQuery(api.parties.list);
-  const [draft, setDraft] = useState(emptyDraft);
+  const [draft, setDraft] = useState(() => ({ ...emptyDraft(), vendorId: partyId ?? "" }));
   const vendorId = draft.vendorId ? (draft.vendorId as Id<"parties">) : undefined;
   const open = useQuery(api.vendorPayments.openBills, vendorId ? { vendorId } : "skip");
   const record = useMutation(api.vendorPayments.record);
@@ -137,7 +138,8 @@ export function MakePaymentPage() {
         note: draft.note,
         lines,
       });
-      navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
+      if (onDone) onDone();
+      else navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this payment."));
       setSaving(false);

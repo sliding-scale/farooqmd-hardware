@@ -27,14 +27,16 @@ type ProductOption = {
   rate: number;
 };
 
-export function NewReturnPage() {
+// partyId and onDone let another screen (the customer ledger) open this form for one customer.
+export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const { user } = useAuth();
   const showBalance = user.role === "admin";
   const parties = useQuery(api.parties.list);
   const createReturn = useMutation(api.salesReturns.create);
   const navigate = useNavigate();
   const [mode, setMode] = useState<"customer" | "bill">("customer");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(partyId ?? "");
+  const finish = () => (onDone ? onDone() : navigate("/sales/returns"));
   const [bill, setBill] = useState("");
   const [date, setDate] = useState(() => todayInput());
   const [refundMethod, setRefundMethod] = useState<RefundMethod>("cash");
@@ -133,7 +135,7 @@ export function NewReturnPage() {
           reason: line.reason,
         })),
       });
-      navigate("/sales/returns");
+      finish();
     } catch (caught) {
       setError(errorMessage(caught, "Could not save the return."));
       setSaving(false);
@@ -422,7 +424,7 @@ export function NewReturnPage() {
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => navigate("/sales/returns")}
+              onClick={finish}
               className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
