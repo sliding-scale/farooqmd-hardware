@@ -1,8 +1,8 @@
-import { all, enqueue, get, insert, patch } from "../db.mjs";
+import { all, get } from "../db.mjs";
 import { bankKey, isRefunded, returnCredit } from "./shared.mjs";
 
 // A party ledger is worked out from the records the shop already keeps, so it always agrees
-// with invoices, bills and balances. Balance is debit minus credit: above zero is Dr, below is Cr.
+// with invoices, bills and balances. Balance is debit minus credit: above zero the party owes the shop (receivable), below zero the shop owes them (payable).
 // Keep this file in step with backend/convex/partyLedger.ts.
 
 const CASH = "Cash in Hand";
@@ -18,7 +18,6 @@ const autoNotes = new Set([
   "Dues payment",
 ]);
 const rank = { Sale: 1, Pur: 1, Rcpt: 2, Pymt: 2, SlRt: 3, PRt: 3, Rfnd: 4 };
-const sourceTypes = new Set(["invoice", "payment", "salesReturn", "purchase", "purchaseReturn"]);
 
 function roundMoney(value) {
   return Math.round(Number(value) * 100) / 100;
@@ -261,7 +260,7 @@ function markKey(sourceType, sourceId, part) {
   return `${sourceType}:${sourceId}:${part}`;
 }
 
-// Opening balance of the party record, signed so Dr is positive.
+// Opening balance of the party record, signed so receivable is positive.
 function partyOpening(party, side) {
   if (side === "customer") return party.openingBalance ?? 0;
   // A party that is both customer and vendor keeps its opening balance on the customer side.
@@ -309,11 +308,6 @@ export const queries = {
         a.rank - b.rank ||
         markKey(a.sourceType, a.sourceId, a.part).localeCompare(markKey(b.sourceType, b.sourceId, b.part)),
     );
-    const markByKey = new Map(
-      all("ledgerMarks")
-        .filter((mark) => mark.partyId === party._id && mark.side === side)
-        .map((mark) => [markKey(mark.sourceType, mark.sourceId, mark.part), mark]),
-    );
 
     let balance = roundMoney(partyOpening(party, side));
     let openingBalance = balance;
@@ -329,10 +323,8 @@ export const queries = {
       }
       debit += row.debit;
       credit += row.credit;
-      const key = markKey(row.sourceType, row.sourceId, row.part);
-      const mark = markByKey.get(key);
       rows.push({
-        key,
+        key: markKey(row.sourceType, row.sourceId, row.part),
         date: row.date,
         type: row.type,
         voucher: row.voucher,
@@ -344,8 +336,6 @@ export const queries = {
         credit: row.credit,
         balance,
         narration: row.narration,
-        reconciled: mark?.reconciled ?? false,
-        remark: mark?.remark ?? "",
       });
     }
     return {
@@ -366,7 +356,7 @@ export const queries = {
       closingBalance: rows.length > 0 ? balance : openingBalance,
     };
   },
-  // Parties for the ledger picker, with their balance for all dates (Dr positive).
+  // Parties for the ledger picker, with their balance for all dates (receivable positive).
   "partyLedger:parties"(args) {
     const side = requireSide(args.side);
     const open = new Map();
@@ -391,30 +381,5 @@ export const queries = {
         balance: roundMoney(partyOpening(party, side) + (open.get(party._id) ?? 0)),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  },
-};
-
-export const mutations = {
-  "partyLedger:setMark"(args) {
-    const side = requireSide(args.side);
-    if (!sourceTypes.has(args.sourceType)) throw new Error("That ledger row is not known.");
-    const party = get("parties", args.partyId);
-    if (!party) throw new Error("That party is no longer on the list.");
-    const sourceId = String(args.sourceId ?? "");
-    const part = String(args.part ?? "");
-    const reconciled = Boolean(args.reconciled);
-    const remark = String(args.remark ?? "").trim().slice(0, 200) || undefined;
-    const existing = all("ledgerMarks").find(
-      (mark) => mark.sourceType === args.sourceType && mark.sourceId === sourceId && mark.part === part && mark.side === side,
-    );
-    const sent = { partyId: args.partyId, side, sourceType: args.sourceType, sourceId, part, reconciled, remark: remark ?? "" };
-    if (existing) {
-      patch("ledgerMarks", existing._id, { partyId: args.partyId, reconciled, remark });
-      enqueue("partyLedger:setMark", sent, existing._id);
-      return existing._id;
-    }
-    const id = insert("ledgerMarks", { partyId: args.partyId, side, sourceType: args.sourceType, sourceId, part, reconciled, remark });
-    enqueue("partyLedger:setMark", sent, id);
-    return id;
   },
 };

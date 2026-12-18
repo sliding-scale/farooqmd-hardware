@@ -1,12 +1,11 @@
 import { Download, Printer, RefreshCw, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { SearchSelect, type SearchOption } from "../../components/SearchSelect";
-import { api, useMutation, useQuery } from "../../lib/localApi";
-import { errorMessage } from "../sales/format";
+import { api, useQuery } from "../../lib/localApi";
 import {
   downloadText,
   formatAmount,
@@ -25,7 +24,6 @@ import {
 
 type Statement = FunctionReturnType<typeof api.partyLedger.statement>;
 type LedgerRow = Statement["rows"][number];
-type Mark = { reconciled: boolean; remark: string };
 
 const sideText: Record<LedgerSide, { title: string; party: string; parties: string; description: string }> = {
   customer: {
@@ -76,23 +74,18 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   );
   // useQuery keeps the last answer while a new one loads; only show the one that was asked for.
   const statement = data && data.party.id === partyId && data.from === start && data.to === end ? data : undefined;
-  const setMark = useMutation(api.partyLedger.setMark);
 
   const [search, setSearch] = useState("");
   const [showNarration, setShowNarration] = useState(true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [remarkDraft, setRemarkDraft] = useState("");
-  const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [detail, setDetail] = useState<LedgerRow | null>(null);
-  const [error, setError] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
   const tableBox = useRef<HTMLDivElement>(null);
 
   const needle = search.trim().toLowerCase();
-  const rows = (statement?.rows ?? []).map((row) => ({ ...row, ...(marks[row.key] ?? {}) }));
+  const rows = statement?.rows ?? [];
   const visible = needle
-    ? rows.filter((row) => `${row.voucher} ${row.account} ${row.narration} ${row.remark}`.toLowerCase().includes(needle))
+    ? rows.filter((row) => `${row.voucher} ${row.account} ${row.narration}`.toLowerCase().includes(needle))
     : rows;
   const period = from ? `From ${inputLabel(from)} to ${inputLabel(to) || "today"}` : `Up to ${inputLabel(to) || "today"}`;
 
@@ -103,8 +96,6 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
     if (!merged.has("to")) merged.set("to", to);
     setParams(merged, { replace: true });
     setSelectedKey(null);
-    setEditingKey(null);
-    setMarks({});
   }
 
   function refresh() {
@@ -120,41 +111,6 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   function printStatement() {
     if (!statement) return;
     window.print();
-  }
-
-  async function saveMark(row: LedgerRow, next: Mark) {
-    setError("");
-    setMarks((current) => ({ ...current, [row.key]: next }));
-    try {
-      await setMark({
-        partyId: partyId as Id<"parties">,
-        side,
-        sourceType: row.sourceType,
-        sourceId: row.sourceId,
-        part: row.part,
-        reconciled: next.reconciled,
-        remark: next.remark,
-      });
-    } catch (caught) {
-      setMarks((current) => {
-        const copy = { ...current };
-        delete copy[row.key];
-        return copy;
-      });
-      setError(errorMessage(caught, "Could not save the reconciliation."));
-    }
-  }
-
-  function startRemark(row: LedgerRow & Mark) {
-    setSelectedKey(row.key);
-    setEditingKey(row.key);
-    setRemarkDraft(row.remark);
-  }
-
-  function finishRemark(row: LedgerRow & Mark, keep: boolean) {
-    setEditingKey(null);
-    if (!keep || remarkDraft.trim() === row.remark) return;
-    void saveMark(row, { reconciled: row.reconciled, remark: remarkDraft.trim() });
   }
 
   // Keys as in desktop accounting software: F3 search, R refresh, P print, E export, arrows and Enter.
@@ -303,7 +259,6 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
       </div>
 
       {badRange ? <p className="mt-3 text-sm text-rose-600">The From date must be on or before the To date.</p> : null}
-      {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
 
       {!known ? (
         <div className="mt-6 rounded-2xl border border-dashed border-slate-300 px-4 py-16 text-center text-sm text-slate-500">
@@ -380,7 +335,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
             </div>
 
             <div ref={tableBox} className="hidden max-h-[65vh] overflow-auto md:block">
-              <table className="w-full min-w-[1040px] text-sm tabular-nums">
+              <table className="w-full min-w-[880px] text-sm tabular-nums">
                 <thead className="sticky top-0 z-10 bg-slate-100 text-left text-xs text-slate-600 shadow-[0_1px_0_#e2e8f0]">
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Date</th>
@@ -390,27 +345,24 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
                     <th className="px-3 py-2.5 text-right font-semibold">Debit (Rs.)</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Credit (Rs.)</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Balance (Rs.)</th>
-                    <th className="px-3 py-2.5 font-semibold">Reco.</th>
-                    <th className="px-3 py-2.5 font-semibold">Reconciliation Remark</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-16 text-center text-slate-500">
+                      <td colSpan={7} className="px-4 py-16 text-center text-slate-500">
                         Loading ledger...
                       </td>
                     </tr>
                   ) : visible.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-16 text-center text-slate-500">
+                      <td colSpan={7} className="px-4 py-16 text-center text-slate-500">
                         {rows.length === 0 ? "No transactions in this period." : "No rows match this search."}
                       </td>
                     </tr>
                   ) : (
                     visible.map((row) => {
                       const selected = row.key === selectedKey;
-                      const cell = selected ? "text-white" : "";
                       return (
                         <LedgerTableRow
                           key={row.key}
@@ -419,58 +371,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
                           showNarration={showNarration}
                           onSelect={() => setSelectedKey(row.key)}
                           onOpen={() => setDetail(row)}
-                        >
-                          <td className={`px-3 py-1.5 ${cell}`}>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void saveMark(row, { reconciled: !row.reconciled, remark: row.remark });
-                              }}
-                              className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
-                                selected
-                                  ? "bg-white/20 text-white"
-                                  : row.reconciled
-                                    ? "bg-emerald-50 text-emerald-700"
-                                    : "text-slate-500 hover:bg-slate-100"
-                              }`}
-                              title={row.reconciled ? "Mark not reconciled" : "Mark reconciled"}
-                            >
-                              {row.reconciled ? "Yes" : "No"}
-                            </button>
-                          </td>
-                          <td className={`max-w-56 px-3 py-1.5 ${cell}`}>
-                            {editingKey === row.key ? (
-                              <input
-                                autoFocus
-                                value={remarkDraft}
-                                maxLength={200}
-                                onClick={(event) => event.stopPropagation()}
-                                onChange={(event) => setRemarkDraft(event.target.value)}
-                                onBlur={() => finishRemark(row, true)}
-                                onKeyDown={(event: ReactKeyboardEvent<HTMLInputElement>) => {
-                                  if (event.key === "Enter") event.currentTarget.blur();
-                                  if (event.key === "Escape") finishRemark(row, false);
-                                }}
-                                className="h-7 w-full rounded border border-blue-300 px-2 text-sm text-slate-800 outline-none"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  startRemark(row);
-                                }}
-                                className={`block w-full truncate rounded px-1 py-0.5 text-left ${
-                                  selected ? "text-white hover:bg-white/10" : row.remark ? "text-slate-700 hover:bg-slate-100" : "text-slate-300 hover:bg-slate-100"
-                                }`}
-                                title={row.remark || "Add a remark"}
-                              >
-                                {row.remark || "Add remark"}
-                              </button>
-                            )}
-                          </td>
-                        </LedgerTableRow>
+                        />
                       );
                     })
                   )}
@@ -479,14 +380,11 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
                   <tfoot className="sticky bottom-0 bg-slate-100 text-sm font-semibold text-slate-800 shadow-[0_-1px_0_#e2e8f0]">
                     <tr>
                       <td colSpan={4} className="px-3 py-2.5">
-                        Totals{needle ? " (whole period)" : ""}
+                        Totals and closing balance{needle ? " (whole period)" : ""}
                       </td>
                       <td className="px-3 py-2.5 text-right">{formatAmount(statement.totals.debit) || "0.00"}</td>
                       <td className="px-3 py-2.5 text-right">{formatAmount(statement.totals.credit) || "0.00"}</td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">{formatBalance(statement.closingBalance)}</td>
-                      <td colSpan={2} className="px-3 py-2.5 text-xs font-normal text-slate-500">
-                        Closing balance
-                      </td>
                     </tr>
                   </tfoot>
                 ) : null}
@@ -518,7 +416,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
                         <p className={row.debit > 0 ? "font-semibold text-slate-800" : "font-semibold text-emerald-700"}>
-                          {row.debit > 0 ? `${formatAmount(row.debit)} Dr` : `${formatAmount(row.credit)} Cr`}
+                          {row.debit > 0 ? `Debit ${formatAmount(row.debit)}` : `Credit ${formatAmount(row.credit)}`}
                         </p>
                         <p className="text-xs text-slate-500">Bal {formatBalance(row.balance)}</p>
                       </div>
@@ -563,14 +461,12 @@ function LedgerTableRow({
   showNarration,
   onSelect,
   onOpen,
-  children,
 }: {
-  row: LedgerRow & Mark;
+  row: LedgerRow;
   selected: boolean;
   showNarration: boolean;
   onSelect: () => void;
   onOpen: () => void;
-  children: ReactNode;
 }) {
   const base = selected ? "bg-blue-600 text-white" : "hover:bg-slate-50";
   const muted = selected ? "text-blue-100" : "text-slate-500";
@@ -606,12 +502,11 @@ function LedgerTableRow({
         <td className="px-3 py-1.5 text-right">{formatAmount(row.debit)}</td>
         <td className="px-3 py-1.5 text-right">{formatAmount(row.credit)}</td>
         <td className="px-3 py-1.5 text-right font-medium whitespace-nowrap">{formatBalance(row.balance)}</td>
-        {children}
       </tr>
       {showNarration && row.narration ? (
         <tr onClick={onSelect} className={selected ? "bg-blue-600" : ""}>
           <td colSpan={3} />
-          <td colSpan={6} className={`px-3 pb-1.5 text-xs whitespace-pre-line ${selected ? muted : "text-amber-800"}`}>
+          <td colSpan={4} className={`px-3 pb-1.5 text-xs whitespace-pre-line ${selected ? muted : "text-amber-800"}`}>
             {row.narration}
           </td>
         </tr>
@@ -767,7 +662,7 @@ function LedgerPrint({
   showNarration,
 }: {
   statement: Statement;
-  rows: (LedgerRow & Mark)[];
+  rows: LedgerRow[];
   side: LedgerSide;
   period: string;
   showNarration: boolean;
@@ -814,14 +709,13 @@ function LedgerPrint({
             <th className="py-1 pr-2">Account</th>
             <th className="py-1 pr-2 text-right">Debit (Rs.)</th>
             <th className="py-1 pr-2 text-right">Credit (Rs.)</th>
-            <th className="py-1 pr-2 text-right">Balance (Rs.)</th>
-            <th className="py-1">Reco.</th>
+            <th className="py-1 text-right">Balance (Rs.)</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={8} className="py-3 text-center">
+              <td colSpan={7} className="py-3 text-center">
                 No transactions in this period.
               </td>
             </tr>
@@ -834,12 +728,10 @@ function LedgerPrint({
                 <td className="py-0.5 pr-2">
                   {row.account}
                   {showNarration && row.narration ? <span className="block whitespace-pre-line italic">{row.narration}</span> : null}
-                  {row.remark ? <span className="block">Reco: {row.remark}</span> : null}
                 </td>
                 <td className="py-0.5 pr-2 text-right">{formatAmount(row.debit)}</td>
                 <td className="py-0.5 pr-2 text-right">{formatAmount(row.credit)}</td>
-                <td className="py-0.5 pr-2 text-right whitespace-nowrap">{formatBalance(row.balance)}</td>
-                <td className="py-0.5">{row.reconciled ? "Yes" : "No"}</td>
+                <td className="py-0.5 text-right whitespace-nowrap">{formatBalance(row.balance)}</td>
               </tr>
             ))
           )}
@@ -851,14 +743,13 @@ function LedgerPrint({
             </td>
             <td className="py-1 pr-2 text-right">{formatAmount(statement.totals.debit) || "0.00"}</td>
             <td className="py-1 pr-2 text-right">{formatAmount(statement.totals.credit) || "0.00"}</td>
-            <td colSpan={2} />
+            <td />
           </tr>
           <tr className="border-b border-black font-bold">
             <td colSpan={6} className="py-1">
               Closing balance
             </td>
-            <td className="py-1 pr-2 text-right whitespace-nowrap">{formatBalance(statement.closingBalance)}</td>
-            <td />
+            <td className="py-1 text-right whitespace-nowrap">{formatBalance(statement.closingBalance)}</td>
           </tr>
         </tfoot>
       </table>

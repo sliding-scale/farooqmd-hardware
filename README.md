@@ -439,8 +439,8 @@ A worker who opens a page they are not allowed is sent to POS.
 Admin only. **Customer Ledger** and **Vendor Ledger** show one party's account for a date range, laid out like a desktop accounting statement.
 
 - **Pick** a party (searchable; each shows its balance) and a date range: From/To or This month, Last month, This year (1 July – 30 June), All. The party and range are kept in the URL.
-- **Heading:** "Account : NAME [CODE]", the period, and "Opening Bal. = Rs X Dr/Cr". Cards for opening balance, total debit, total credit and closing balance.
-- **Columns:** Date · Type · Vch/Bill No · Account · Debit · Credit · Balance (running, Dr/Cr) · Reco. · Reconciliation Remark. Narration (invoice remarks, bill memo, payment note and reference, return notes) shows under the row and can be hidden.
+- **Heading:** "Account : NAME [CODE]", the period, and "Opening Bal. = Rs X Receivable/Payable". Cards for opening balance, total debit, total credit and closing balance.
+- **Columns:** Date · Type · Vch/Bill No · Account · Debit · Credit · Balance (running, Receivable/Payable). Narration (invoice remarks, bill memo, payment note and reference, return notes) shows under the row and can be hidden.
 - **Row types:**
 
   | Customer ledger | Vendor ledger |
@@ -451,9 +451,8 @@ Admin only. **Customer Ledger** and **Vendor Ledger** show one party's account f
   | `Rfnd` cash/transfer refund to the customer — debit | `Rfnd` cash/bank refund from the vendor — credit |
 
   Money taken at a POS sale shows as `Rcpt` rows with the invoice number (cash and bank parts of a split separately).
-- **Balance** is debit minus credit: Dr means the party owes the shop, Cr means the shop owes the party.
+- **Balance** is debit minus credit, shown in words: **Receivable** means the party owes the shop, **Payable** means the shop owes the party.
 - **Voucher popup:** click a voucher, double-click a row, or press Enter. Invoices and bills show their lines.
-- **Reconciliation:** click Reco. to toggle Yes/No; click the remark cell to type a remark (Enter saves, Esc cancels). Marks never change amounts or balances, and sync like other records.
 - **Search** voucher, account or narration (F3). Filtered rows keep their true running balance.
 - **Keys:** ↑/↓ select a row · Enter opens it · F3 search · R refresh · P print · E export.
 - **Print:** an A4 statement with the header repeated on each page. Save as PDF from the print dialog.
@@ -585,7 +584,6 @@ Defined in `backend/convex/schema.ts` and mirrored in SQLite (one JSON-body tabl
 | `expenseCategories`, `expenses` | Expenses with category, method, bank, payee |
 | `users` | Name, email, bcrypt hash, role |
 | `bankAccounts`, `financeMoves`, `cashBooks` | Bank accounts, transfers and adjustments, cash opening balance |
-| `ledgerMarks` | Reconciliation tick and remark for a ledger row (the ledger itself is not stored) |
 | `accounts` | Legacy cash/bank accounts table (kept in the schema) |
 
 ---

@@ -64,7 +64,7 @@ for (const party of all("parties")) {
     checkStatement(party, "customer", query("invoices:balance", { customerId: party._id }));
   }
   if (party.type !== "customer") {
-    // The app shows what the shop owes a vendor as a positive payable; in the ledger that is Cr (negative).
+    // The app shows what the shop owes a vendor as a positive payable; in the ledger that is negative.
     const payable = query("purchases:payables", { vendorId: party._id });
     checkStatement(party, "vendor", -(payable?.balance ?? 0));
   }

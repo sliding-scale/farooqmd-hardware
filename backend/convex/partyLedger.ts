@@ -1,22 +1,15 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
 import { bankKey } from "./bankKeys";
 import { isRefunded, returnCredit, type LedgerSide } from "./partyBalance";
 
 // A party ledger is worked out from the records the shop already keeps, so it always agrees
-// with invoices, bills and balances. Balance is debit minus credit: above zero is Dr, below is Cr.
+// with invoices, bills and balances. Balance is debit minus credit: above zero the party owes the shop (receivable), below zero the shop owes them (payable).
 // Keep this file in step with local/engine/partyLedger.mjs.
 
 const side = v.union(v.literal("customer"), v.literal("vendor"));
-const sourceType = v.union(
-  v.literal("invoice"),
-  v.literal("payment"),
-  v.literal("salesReturn"),
-  v.literal("purchase"),
-  v.literal("purchaseReturn"),
-);
 
 type RowType = "Sale" | "Rcpt" | "SlRt" | "Pur" | "Pymt" | "PRt" | "Rfnd";
 type SourceType = "invoice" | "payment" | "salesReturn" | "purchase" | "purchaseReturn";
@@ -315,7 +308,7 @@ function markKey(sourceType: string, sourceId: string, part: string) {
   return `${sourceType}:${sourceId}:${part}`;
 }
 
-// Opening balance of the party record, signed so Dr is positive.
+// Opening balance of the party record, signed so receivable is positive.
 function partyOpening(party: Doc<"parties">, ledgerSide: LedgerSide) {
   if (ledgerSide === "customer") return party.openingBalance;
   // A party that is both customer and vendor keeps its opening balance on the customer side.
@@ -366,13 +359,6 @@ export const statement = query({
         a.rank - b.rank ||
         markKey(a.sourceType, a.sourceId, a.part).localeCompare(markKey(b.sourceType, b.sourceId, b.part)),
     );
-    const marks = await ctx.db
-      .query("ledgerMarks")
-      .withIndex("by_party", (q) => q.eq("partyId", party._id))
-      .collect();
-    const markByKey = new Map(
-      marks.filter((mark) => mark.side === args.side).map((mark) => [markKey(mark.sourceType, mark.sourceId, mark.part), mark]),
-    );
 
     let balance = roundMoney(partyOpening(party, args.side));
     let openingBalance = balance;
@@ -388,10 +374,8 @@ export const statement = query({
       }
       debit += row.debit;
       credit += row.credit;
-      const key = markKey(row.sourceType, row.sourceId, row.part);
-      const mark = markByKey.get(key);
       rows.push({
-        key,
+        key: markKey(row.sourceType, row.sourceId, row.part),
         date: row.date,
         type: row.type,
         voucher: row.voucher,
@@ -403,8 +387,6 @@ export const statement = query({
         credit: row.credit,
         balance,
         narration: row.narration,
-        reconciled: mark?.reconciled ?? false,
-        remark: mark?.remark ?? "",
       });
     }
     return {
@@ -427,7 +409,7 @@ export const statement = query({
   },
 });
 
-// Parties for the ledger picker, with their balance for all dates (Dr positive).
+// Parties for the ledger picker, with their balance for all dates (receivable positive).
 export const parties = query({
   args: { side },
   handler: async (ctx, args) => {
@@ -460,41 +442,5 @@ export const parties = query({
         balance: roundMoney(partyOpening(party, args.side) + (open.get(party._id) ?? 0)),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  },
-});
-
-export const setMark = mutation({
-  args: {
-    partyId: v.id("parties"),
-    side,
-    sourceType,
-    sourceId: v.string(),
-    part: v.string(),
-    reconciled: v.boolean(),
-    remark: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const party = await ctx.db.get(args.partyId);
-    if (!party) throw new Error("That party is no longer on the list.");
-    const remark = args.remark.trim().slice(0, 200) || undefined;
-    const existing = (
-      await ctx.db
-        .query("ledgerMarks")
-        .withIndex("by_source", (q) => q.eq("sourceType", args.sourceType).eq("sourceId", args.sourceId))
-        .collect()
-    ).find((mark) => mark.part === args.part && mark.side === args.side);
-    if (existing) {
-      await ctx.db.patch(existing._id, { partyId: args.partyId, reconciled: args.reconciled, remark });
-      return existing._id;
-    }
-    return await ctx.db.insert("ledgerMarks", {
-      partyId: args.partyId,
-      side: args.side,
-      sourceType: args.sourceType,
-      sourceId: args.sourceId,
-      part: args.part,
-      reconciled: args.reconciled,
-      remark,
-    });
   },
 });

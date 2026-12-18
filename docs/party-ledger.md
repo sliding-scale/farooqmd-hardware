@@ -13,6 +13,8 @@ The goal is a classic **Account Ledger** screen in the style of Busy, shown in t
 
 **Status: built.** Notes marked *As built* below record where the build differs from the plan.
 
+> **Changed after build:** reconciliation (the Reco. column, remarks and the `ledgerMarks` table in §4) was removed at the owner's request, and balances read **Receivable / Payable** instead of Dr / Cr.
+
 This guide replaces the earlier "party ledger implementation" draft. The key difference: **the ledger is calculated from records the app already keeps, not stored as a new table.** [§1](#1-approach-calculated-not-stored) explains why.
 
 ---

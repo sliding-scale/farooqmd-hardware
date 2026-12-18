@@ -10,10 +10,15 @@ export function formatAmount(value: number) {
   return Math.abs(value) < 0.005 ? "" : amountFormat.format(value);
 }
 
-// A balance with Dr or Cr. Above zero the party owes the shop (Dr); below zero the shop owes them (Cr).
+// Who owes whom, in words. Above zero the party owes the shop (Receivable); below zero the shop owes them (Payable).
+export function balanceSide(value: number) {
+  if (Math.abs(value) < 0.005) return "";
+  return value > 0 ? "Receivable" : "Payable";
+}
+
 export function formatBalance(value: number) {
   if (Math.abs(value) < 0.005) return "0.00";
-  return `${amountFormat.format(Math.abs(value))} ${value > 0 ? "Dr" : "Cr"}`;
+  return `${amountFormat.format(Math.abs(value))} ${balanceSide(value)}`;
 }
 
 export function formatRsBalance(value: number) {
@@ -91,8 +96,6 @@ type CsvRow = {
   debit: number;
   credit: number;
   balance: number;
-  reconciled: boolean;
-  remark: string;
   narration: string;
 };
 
@@ -105,12 +108,7 @@ function plain(value: number) {
   return Math.abs(value) < 0.005 ? "" : value.toFixed(2);
 }
 
-function drCr(value: number) {
-  if (Math.abs(value) < 0.005) return "";
-  return value > 0 ? "Dr" : "Cr";
-}
-
-// A CSV that opens in Excel: UTF-8 with a BOM, plain numbers, and the balance split into amount and Dr/Cr.
+// A CSV that opens in Excel: UTF-8 with a BOM, plain numbers, and the balance split into amount and Receivable/Payable.
 export function ledgerCsv(statement: {
   party: { name: string; code: string };
   openingBalance: number;
@@ -122,8 +120,8 @@ export function ledgerCsv(statement: {
     ["Account Ledger", `${statement.party.name} [${statement.party.code}]`],
     ["Period", period],
     [],
-    ["Date", "Type", "Vch/Bill No", "Account", "Debit (Rs.)", "Credit (Rs.)", "Balance (Rs.)", "Dr/Cr", "Reco.", "Reconciliation Remark", "Narration"],
-    ["", "Opening", "", "Opening Balance", "", "", Math.abs(statement.openingBalance).toFixed(2), drCr(statement.openingBalance), "", "", ""],
+    ["Date", "Type", "Vch/Bill No", "Account", "Debit (Rs.)", "Credit (Rs.)", "Balance (Rs.)", "Receivable/Payable", "Narration"],
+    ["", "Opening", "", "Opening Balance", "", "", Math.abs(statement.openingBalance).toFixed(2), balanceSide(statement.openingBalance), ""],
     ...statement.rows.map((row) => [
       formatLedgerDate(row.date),
       row.type,
@@ -132,13 +130,11 @@ export function ledgerCsv(statement: {
       plain(row.debit),
       plain(row.credit),
       Math.abs(row.balance).toFixed(2),
-      drCr(row.balance),
-      row.reconciled ? "Yes" : "No",
-      row.remark,
+      balanceSide(row.balance),
       row.narration,
     ]),
-    ["", "Total", "", "", statement.totals.debit.toFixed(2), statement.totals.credit.toFixed(2), "", "", "", "", ""],
-    ["", "Closing", "", "Closing Balance", "", "", Math.abs(statement.closingBalance).toFixed(2), drCr(statement.closingBalance), "", "", ""],
+    ["", "Total", "", "", statement.totals.debit.toFixed(2), statement.totals.credit.toFixed(2), "", "", ""],
+    ["", "Closing", "", "Closing Balance", "", "", Math.abs(statement.closingBalance).toFixed(2), balanceSide(statement.closingBalance), ""],
   ];
   return `\uFEFF${lines.map((line) => line.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
