@@ -24,14 +24,15 @@ function blankLine(): NewLine {
   return { key: `new-${lineSeq}`, productId: "", qty: "1", cost: "" };
 }
 
-export function PayDuesPanel() {
+// partyId and onDone let another screen (the vendor ledger) open this panel for one vendor.
+export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const parties = useQuery(api.parties.list);
   const record = useMutation(api.vendorPayments.record);
   const updatePurchase = useMutation(api.purchases.update);
   const products = useQuery(api.products.list);
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [vendorId, setVendorId] = useState("");
+  const [vendorId, setVendorId] = useState(partyId ?? "");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayInput());
   const [method, setMethod] = useState<PaymentMethod>("cash");
@@ -160,7 +161,8 @@ export function PayDuesPanel() {
         note: note.trim() || "Dues payment",
         lines: paymentLines,
       });
-      navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
+      if (onDone) onDone();
+      else navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this payment."));
       setSaving(false);

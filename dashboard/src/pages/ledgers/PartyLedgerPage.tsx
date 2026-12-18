@@ -26,7 +26,7 @@ import { PosPage } from "../sales/PosPage";
 import { ReceiptForm } from "../sales/ReceiptForm";
 import { MakePaymentPage } from "../purchases/MakePaymentPage";
 import { NewPurchaseReturnPage } from "../purchases/NewPurchaseReturnPage";
-import { PurchaseOrderForm } from "../purchases/PurchaseFormPage";
+import { PurchaseFormPage } from "../purchases/PurchaseFormPage";
 import {
   downloadText,
   formatAmount,
@@ -241,7 +241,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
         {action === "pos" ? <PosPage partyId={partyId} /> : null}
         {action === "receipt" ? <ReceiptForm customerId={partyId} onDone={finishAction} /> : null}
         {action === "salesReturn" ? <NewReturnPage partyId={partyId} onDone={finishAction} /> : null}
-        {action === "purchase" ? <PurchaseOrderForm partyId={partyId} onDone={finishAction} /> : null}
+        {action === "purchase" ? <PurchaseFormPage partyId={partyId} onDone={finishAction} /> : null}
         {action === "payment" ? <MakePaymentPage partyId={partyId} onDone={finishAction} /> : null}
         {action === "purchaseReturn" ? <NewPurchaseReturnPage partyId={partyId} onDone={finishAction} /> : null}
       </div>

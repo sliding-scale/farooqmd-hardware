@@ -65,10 +65,14 @@ function emptyForm(): FormState {
 
 type Tab = "order" | "dues";
 
-export function PurchaseFormPage() {
+// partyId and onDone let another screen (the vendor ledger) open both tabs for one vendor.
+// There the tab is kept here instead of in the address, so the ledger's own address is left alone.
+export function PurchaseFormPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const [params, setParams] = useSearchParams();
-  if (params.get("id")) return <PurchaseOrderForm />;
-  const tab: Tab = params.get("tab") === "dues" ? "dues" : "order";
+  const [embeddedTab, setEmbeddedTab] = useState<Tab>("order");
+  const embedded = onDone !== undefined;
+  if (!embedded && params.get("id")) return <PurchaseOrderForm />;
+  const tab: Tab = embedded ? embeddedTab : params.get("tab") === "dues" ? "dues" : "order";
   return (
     <div>
       <div role="tablist" aria-label="Purchase actions" className="mb-5 inline-flex rounded-xl bg-slate-100 p-1">
@@ -83,7 +87,9 @@ export function PurchaseFormPage() {
             type="button"
             role="tab"
             aria-selected={tab === value}
-            onClick={() => setParams(value === "dues" ? { tab: "dues" } : {}, { replace: true })}
+            onClick={() =>
+              embedded ? setEmbeddedTab(value) : setParams(value === "dues" ? { tab: "dues" } : {}, { replace: true })
+            }
             className={`rounded-lg px-4 py-1.5 text-sm font-medium ${
               tab === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
             }`}
@@ -96,10 +102,10 @@ export function PurchaseFormPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Pay dues</h1>
           <p className="mt-1 text-sm text-slate-500">Pay off what is still owed to a vendor.</p>
-          <PayDuesPanel />
+          <PayDuesPanel partyId={partyId} onDone={onDone} />
         </div>
       ) : (
-        <PurchaseOrderForm />
+        <PurchaseOrderForm partyId={partyId} onDone={onDone} />
       )}
     </div>
   );
