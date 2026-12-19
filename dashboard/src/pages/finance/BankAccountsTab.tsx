@@ -9,6 +9,8 @@ import { financeApi, type BankAccount, type FinanceOverview } from "./financeApi
 import { fieldClass, formatRs } from "./format";
 import { LedgerTable, Pager } from "./LedgerBits";
 import { Modal } from "./Modal";
+import { Select } from "../../components/Select";
+import { SearchSelect } from "../../components/SearchSelect";
 
 const pageSize = 8;
 
@@ -33,6 +35,7 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
     | { kind: "cash_to_bank" }
     | { kind: "bank_to_bank" }
     | { kind: "adjust" }
+    | { kind: "assign" }
     | null
   >(null);
   const [deleteError, setDeleteError] = useState("");
@@ -158,7 +161,10 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
                       <td className="px-4 py-3">
                         <RowMenu
                           label="Actions for unassigned bank deposits"
-                          items={[{ label: "Transactions", onClick: () => setDialog({ kind: "transactions", account }) }]}
+                          items={[
+                            { label: "Transactions", onClick: () => setDialog({ kind: "transactions", account }) },
+                            { label: "Assign to a bank", onClick: () => setDialog({ kind: "assign" }) },
+                          ]}
                         />
                       </td>
                     </tr>
@@ -233,6 +239,14 @@ export function BankAccountsTab({ overview }: { overview: FinanceOverview | unde
         <TransferModal kind={dialog.kind} banks={movable} onClose={() => setDialog(null)} />
       ) : null}
       {dialog?.kind === "adjust" ? <AdjustBankModal banks={movable} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "assign" ? (
+        <AssignToBankModal
+          amount={unassigned?.currentBalance ?? 0}
+          banks={banks}
+          onAddBank={() => setDialog({ kind: "add" })}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -329,14 +343,14 @@ function AddBankModal({ onClose }: { onClose: () => void }) {
       <div className="mt-5 space-y-4">
         <label className="block text-sm font-medium text-slate-800">
           Bank<span className="text-rose-500">*</span>
-          <select value={bank} onChange={(event) => setBank(event.target.value)} className={fieldClass}>
+          <Select value={bank} onChange={(event) => setBank(event.target.value)} className={fieldClass}>
             <option value="">Select bank...</option>
             {bankNames.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {bank === "Other" ? (
           <label className="block text-sm font-medium text-slate-800">
@@ -528,19 +542,19 @@ function TransferModal({
           <label className="block text-sm font-medium text-slate-800">
             {kind === "cash_to_bank" ? "To bank" : "From bank"}
             <span className="text-rose-500">*</span>
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)} className={fieldClass}>
+            <Select value={accountId} onChange={(event) => setAccountId(event.target.value)} className={fieldClass}>
               {banks.map((bank) => (
                 <option key={bank.id} value={bank.id}>
                   {bank.bankName}
                   {bank.accountTitle ? ` · ${bank.accountTitle}` : ""}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {kind === "bank_to_bank" ? (
             <label className="block text-sm font-medium text-slate-800">
               To bank<span className="text-rose-500">*</span>
-              <select
+              <Select
                 value={counterAccountId}
                 onChange={(event) => setCounterAccountId(event.target.value)}
                 className={fieldClass}
@@ -551,7 +565,7 @@ function TransferModal({
                     {bank.accountTitle ? ` · ${bank.accountTitle}` : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
           <div className="grid grid-cols-2 gap-3">
@@ -659,14 +673,14 @@ function AdjustBankModal({ banks, onClose }: { banks: BankAccount[]; onClose: ()
         <div className="mt-5 space-y-4">
           <label className="block text-sm font-medium text-slate-800">
             Bank<span className="text-rose-500">*</span>
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)} className={fieldClass}>
+            <Select value={accountId} onChange={(event) => setAccountId(event.target.value)} className={fieldClass}>
               {banks.map((bank) => (
                 <option key={bank.id} value={bank.id}>
                   {bank.bankName}
                   {bank.accountTitle ? ` · ${bank.accountTitle}` : ""}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <fieldset>
             <legend className="text-sm font-medium text-slate-800">
@@ -738,6 +752,115 @@ function AdjustBankModal({ banks, onClose }: { banks: BankAccount[]; onClose: ()
           className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
         >
           {saving ? "Saving..." : "Save"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// Moves the whole unassigned bank balance into one of the user's bank accounts. It is saved
+// as a bank-to-bank transfer, so both accounts' transactions show where the money went.
+function AssignToBankModal({
+  amount,
+  banks,
+  onAddBank,
+  onClose,
+}: {
+  amount: number;
+  banks: BankAccount[];
+  onAddBank: () => void;
+  onClose: () => void;
+}) {
+  const transfer = useMutation(financeApi.transfer);
+  const [accountId, setAccountId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const chosen = banks.find((bank) => bank.id === accountId);
+
+  async function onSave() {
+    if (!chosen) {
+      setError("Choose a bank account.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await transfer({
+        kind: "bank_to_bank",
+        accountId: "unassigned",
+        counterAccountId: chosen.id,
+        amount,
+        date: Date.now(),
+        description: `Assigned to ${chosen.bankName}${chosen.accountTitle ? ` (${chosen.accountTitle})` : ""}`,
+      });
+      onClose();
+    } catch (caught) {
+      setError(errorMessage(caught, "Could not assign this money to the bank."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Assign to a bank" onClose={() => !saving && onClose()} saving={saving}>
+      <div className="mt-4 flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2.5 text-sm">
+        <span className="text-slate-600">Unassigned bank deposits</span>
+        <span className="font-semibold text-slate-900">{formatRs(amount)}</span>
+      </div>
+      {amount <= 0 ? (
+        <p className="mt-4 text-sm text-slate-500">There is no unassigned money to move.</p>
+      ) : banks.length === 0 ? (
+        <div className="mt-4 text-sm text-slate-500">
+          You have not added a bank account yet.{" "}
+          <button type="button" onClick={onAddBank} className="font-medium text-[#1e4bb8] hover:underline">
+            Add a bank
+          </button>
+        </div>
+      ) : (
+        <label className="mt-4 block text-sm">
+          <span className="mb-1.5 block font-medium text-slate-700">Bank account</span>
+          <SearchSelect
+            ariaLabel="Bank account"
+            value={accountId}
+            options={banks.map((bank) => ({
+              _id: bank.id,
+              name: bank.accountTitle ? `${bank.bankName} · ${bank.accountTitle}` : bank.bankName,
+              hint: bank.accountNumber || undefined,
+            }))}
+            placeholder="Select a bank..."
+            searchPlaceholder="Search by bank, title or account no..."
+            emptyText="No banks match."
+            onChange={(id) => {
+              setAccountId(id);
+              setError("");
+            }}
+            className="h-10 w-full px-3"
+          />
+          {chosen ? (
+            <span className="mt-2 block text-xs text-slate-500">
+              {formatRs(amount)} will move into {chosen.bankName}. New balance:{" "}
+              {formatRs(chosen.currentBalance + amount)}.
+            </span>
+          ) : null}
+        </label>
+      )}
+      {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onClose}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={saving || amount <= 0 || !chosen}
+          onClick={() => void onSave()}
+          className="rounded-lg bg-[#1e4bb8] px-4 py-2 text-sm font-medium text-white hover:bg-[#183f9a] disabled:opacity-60"
+        >
+          {saving ? "Assigning..." : "Assign"}
         </button>
       </div>
     </Modal>

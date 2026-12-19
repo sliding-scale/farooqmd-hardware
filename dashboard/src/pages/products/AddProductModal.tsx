@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 import { InlineAddName } from "../../components/InlineAddName";
+import { Select } from "../../components/Select";
 
 type Step = "info" | "pricing";
 
@@ -244,7 +245,7 @@ export function AddProductModal({
             <div className="grid grid-cols-2 gap-4">
             <label className="block text-sm font-medium text-slate-800">
               Category<span className="text-rose-500">*</span>
-              <select
+              <Select
                 value={categoryId}
                 onChange={(event) => setCategoryId(event.target.value)}
                 className={fieldClass}
@@ -255,12 +256,12 @@ export function AddProductModal({
                     {category.name}
                   </option>
                 ))}
-              </select>
+              </Select>
               <InlineAddName label="Add Category" placeholder="Category name" onCreate={addCategory} />
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Brand
-              <select
+              <Select
                 value={brandId}
                 onChange={(event) => setBrandId(event.target.value)}
                 className={fieldClass}
@@ -271,12 +272,12 @@ export function AddProductModal({
                     {brand.name}
                   </option>
                 ))}
-              </select>
+              </Select>
               <InlineAddName label="Add Brand" placeholder="Brand name" onCreate={addBrand} />
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Unit of Measure
-              <select
+              <Select
                 value={unit}
                 onChange={(event) => setUnit(event.target.value)}
                 className={fieldClass}
@@ -287,7 +288,7 @@ export function AddProductModal({
                     {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Pack Size

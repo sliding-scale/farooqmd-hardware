@@ -1,5 +1,6 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useQuery, useMutation } from "../../lib/localApi";
+import { SearchSelect, partyOptionsOf } from "../../components/SearchSelect";
 import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import { dateInputToMillis, errorMessage, formatQty, lineAmount, todayInput } fr
 import { refundMethods, returnReasons, type RefundMethod } from "./options";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
+import { Select } from "../../components/Select";
 
 type LineDraft = { key: string; productId: string; qty: string; rate: string; reason: string };
 
@@ -25,14 +27,16 @@ type ProductOption = {
   rate: number;
 };
 
-export function NewReturnPage() {
+// partyId and onDone let another screen (the customer ledger) open this form for one customer.
+export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const { user } = useAuth();
   const showBalance = user.role === "admin";
   const parties = useQuery(api.parties.list);
   const createReturn = useMutation(api.salesReturns.create);
   const navigate = useNavigate();
   const [mode, setMode] = useState<"customer" | "bill">("customer");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(partyId ?? "");
+  const finish = () => (onDone ? onDone() : navigate("/sales/returns"));
   const [bill, setBill] = useState("");
   const [date, setDate] = useState(() => todayInput());
   const [refundMethod, setRefundMethod] = useState<RefundMethod>("cash");
@@ -68,7 +72,9 @@ export function NewReturnPage() {
     0,
   );
   const balance = context?.customer?.balance;
-  const after = balance === undefined ? null : Math.round((balance - returnAmount) * 100) / 100;
+  // A cash or transfer refund pays the customer back, so only store credit lowers what they owe.
+  const credited = refundMethod === "credit" ? returnAmount : 0;
+  const after = balance === undefined ? null : Math.round((balance - credited) * 100) / 100;
 
   function updateLine(key: string, patch: Partial<LineDraft>) {
     setLineState((current) => ({
@@ -129,7 +135,7 @@ export function NewReturnPage() {
           reason: line.reason,
         })),
       });
-      navigate("/sales/returns");
+      finish();
     } catch (caught) {
       setError(errorMessage(caught, "Could not save the return."));
       setSaving(false);
@@ -187,19 +193,16 @@ export function NewReturnPage() {
         {mode === "customer" ? (
           <label className="block text-sm">
             <span className="mb-1.5 block font-medium text-slate-700">Customer</span>
-            <select
-              aria-label="Customer"
+            <SearchSelect
+              ariaLabel="Customer"
               value={customerId}
-              onChange={(event) => setCustomerId(event.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-            >
-              <option value="">Select customer</option>
-              {customers.map((party) => (
-                <option key={party._id} value={party._id}>
-                  {party.name}
-                </option>
-              ))}
-            </select>
+              options={partyOptionsOf(customers)}
+              placeholder="Select customer"
+              searchPlaceholder="Search customers by name, phone or code..."
+              emptyText="No customers match."
+              onChange={setCustomerId}
+              className="h-10 w-full px-3"
+            />
           </label>
         ) : (
           <label className="block text-sm">
@@ -234,7 +237,7 @@ export function NewReturnPage() {
         </label>
         <label className="block text-sm">
           <span className="mb-1.5 block font-medium text-slate-700">Refund method</span>
-          <select
+          <Select
             aria-label="Refund method"
             value={refundMethod}
             onChange={(event) => setRefundMethod(event.target.value as RefundMethod)}
@@ -245,7 +248,7 @@ export function NewReturnPage() {
                 {method.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {refundMethod === "transfer" ? (
           <BankSelect
@@ -353,7 +356,7 @@ export function NewReturnPage() {
                       {line.productId ? formatMoney(lineAmount(line.qty, line.rate)) : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      <select
+                      <Select
                         aria-label="Reason"
                         value={line.reason}
                         onChange={(event) => updateLine(line.key, { reason: event.target.value })}
@@ -365,7 +368,7 @@ export function NewReturnPage() {
                             {reason}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button
@@ -404,6 +407,12 @@ export function NewReturnPage() {
               <dt className="text-slate-500">Return amount</dt>
               <dd className="font-medium text-rose-600">{formatMoney(returnAmount)}</dd>
             </div>
+            {showBalance && refundMethod !== "credit" && returnAmount > 0 ? (
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-slate-500">Refund paid</dt>
+                <dd className="font-medium text-emerald-600">+{formatMoney(returnAmount)}</dd>
+              </div>
+            ) : null}
             {showBalance ? (
               <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-2">
                 <dt className="font-medium text-slate-700">After return</dt>
@@ -415,7 +424,7 @@ export function NewReturnPage() {
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => navigate("/sales/returns")}
+              onClick={finish}
               className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel

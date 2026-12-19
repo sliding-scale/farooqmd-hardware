@@ -20,6 +20,8 @@ import type * as health from "../health.js";
 import type * as invoices from "../invoices.js";
 import type * as login from "../login.js";
 import type * as parties from "../parties.js";
+import type * as partyBalance from "../partyBalance.js";
+import type * as partyLedger from "../partyLedger.js";
 import type * as products from "../products.js";
 import type * as purchaseReturns from "../purchaseReturns.js";
 import type * as purchases from "../purchases.js";
@@ -48,6 +50,8 @@ declare const fullApi: ApiFromModules<{
   invoices: typeof invoices;
   login: typeof login;
   parties: typeof parties;
+  partyBalance: typeof partyBalance;
+  partyLedger: typeof partyLedger;
   products: typeof products;
   purchaseReturns: typeof purchaseReturns;
   purchases: typeof purchases;

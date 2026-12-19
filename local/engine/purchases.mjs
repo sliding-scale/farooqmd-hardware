@@ -1,5 +1,5 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { linesOf, money, nextCode, positive, roundQty, statusFor } from "./shared.mjs";
+import { linesOf, money, nextCode, orderStatusFor, positive, returnCredit, roundQty, statusFor } from "./shared.mjs";
 
 function receiveLines(purchaseId, date, lines) {
   const touched = [];
@@ -112,7 +112,7 @@ export const queries = {
         number: purchase.number,
         vendorName: get("parties", purchase.vendorId)?.name ?? "Vendor",
         date: purchase.date,
-        orderStatus: purchase.orderStatus,
+        orderStatus: orderStatusFor(purchase.status),
         stockReceived: stockIsIn(purchase),
         paymentStatus: purchase.status,
         total: purchase.total,
@@ -125,6 +125,7 @@ export const queries = {
     if (!purchase) return null;
     return {
       ...purchase,
+      orderStatus: orderStatusFor(purchase.status),
       vendorName: get("parties", purchase.vendorId)?.name ?? "Vendor",
       lines: linesOf("purchaseLines", "purchaseId", purchase._id).map((line) => {
         const product = get("products", line.productId);
@@ -149,10 +150,11 @@ export const queries = {
     const owed = all("purchases")
       .filter((purchase) => purchase.vendorId === args.vendorId)
       .reduce((sum, purchase) => sum + (purchase.total - purchase.amountPaid), 0);
-    const returned = all("purchaseReturns")
-      .filter((row) => row.vendorId === args.vendorId)
-      .reduce((sum, row) => sum + row.total, 0);
-    return { name: party.name, balance: Math.round((party.openingBalance + owed - returned) * 100) / 100 };
+    const returned = returnCredit(
+      "vendor",
+      all("purchaseReturns").filter((row) => row.vendorId === args.vendorId),
+    );
+    return { name: party.name, balance: Math.round(((party.vendorOpeningBalance ?? 0) + owed - returned) * 100) / 100 };
   },
 };
 
@@ -182,7 +184,8 @@ export const mutations = {
     const touched = receiveLines(id, args.date, ready);
     const paid = readPayNow(args.payNow, total);
     payWithOrder(id, vendor._id, args.date, paid, readPayMethod(args));
-    patch("purchases", id, { total, amountPaid: paid, status: statusFor(total, paid) });
+    const status = statusFor(total, paid);
+    patch("purchases", id, { total, amountPaid: paid, status, orderStatus: orderStatusFor(status) });
     enqueue("purchases:create", args, id, touched);
     return id;
   },
@@ -208,7 +211,7 @@ export const mutations = {
       number,
       vendorId: vendor._id,
       date: args.date,
-      orderStatus: args.orderStatus,
+      orderStatus: orderStatusFor(statusFor(total, amountPaid)),
       stockReceived: true,
       total,
       amountPaid,

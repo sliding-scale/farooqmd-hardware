@@ -1,5 +1,5 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { detailLines, itemLabel, linesOf, money, nextCode, positive, roundQty } from "./shared.mjs";
+import { detailLines, itemLabel, linesOf, money, nextCode, positive, returnCredit, roundQty } from "./shared.mjs";
 
 function returnableProducts(customerId, invoiceId) {
   const sold = new Map();
@@ -61,9 +61,10 @@ function customerBalance(customerId) {
   const owed = all("invoices")
     .filter((invoice) => invoice.customerId === customerId)
     .reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
-  const returned = all("salesReturns")
-    .filter((row) => row.customerId === customerId)
-    .reduce((sum, row) => sum + row.total, 0);
+  const returned = returnCredit(
+    "customer",
+    all("salesReturns").filter((row) => row.customerId === customerId),
+  );
   return Math.round(((party?.openingBalance ?? 0) + owed - returned) * 100) / 100;
 }
 

@@ -1,4 +1,5 @@
 import { api, useQuery, useMutation } from "../../lib/localApi";
+import { ProductPicker } from "../../components/ProductPicker";
 import { useAuth } from "../../lib/auth";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -9,6 +10,7 @@ import { dateInputToMillis, errorMessage, formatDate, lineAmount, todayInput } f
 import { paymentMethods, type PaymentMethod } from "../sales/options";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
+import { Select } from "../../components/Select";
 
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
@@ -22,14 +24,15 @@ function blankLine(): NewLine {
   return { key: `new-${lineSeq}`, productId: "", qty: "1", cost: "" };
 }
 
-export function PayDuesPanel() {
+// partyId and onDone let another screen (the vendor ledger) open this panel for one vendor.
+export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const parties = useQuery(api.parties.list);
   const record = useMutation(api.vendorPayments.record);
   const updatePurchase = useMutation(api.purchases.update);
   const products = useQuery(api.products.list);
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [vendorId, setVendorId] = useState("");
+  const [vendorId, setVendorId] = useState(partyId ?? "");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayInput());
   const [method, setMethod] = useState<PaymentMethod>("cash");
@@ -40,6 +43,9 @@ export function PayDuesPanel() {
   const [notice, setNotice] = useState("");
   const [chosenBillId, setChosenBillId] = useState("");
   const [lines, setLines] = useState<NewLine[]>([]);
+  // Pay towards all dues (oldest bills first) or towards one chosen bill.
+  const [payMode, setPayMode] = useState<"all" | "bill">("all");
+  const [payBillId, setPayBillId] = useState("");
   const open = useQuery(
     api.vendorPayments.openBills,
     vendorId ? { vendorId: vendorId as Id<"parties"> } : "skip",
@@ -61,7 +67,11 @@ export function PayDuesPanel() {
     .sort((a, b) => a.name.localeCompare(b.name));
   const filledLines = lines.filter((line) => line.productId);
   const added = roundMoney(filledLines.reduce((sum, line) => sum + lineAmount(line.qty, line.cost), 0));
-  const due = roundMoney(bills.reduce((sum, bill) => sum + bill.open, 0) + added);
+  const totalDue = roundMoney(bills.reduce((sum, bill) => sum + bill.open, 0) + added);
+  const payBill = payMode === "bill" ? bills.find((bill) => bill.id === payBillId) : undefined;
+  // What can be paid now: everything owed, or what is left on the chosen bill (with products being added to it).
+  const due =
+    payMode === "all" ? totalDue : payBill ? roundMoney(payBill.open + (payBill.id === targetBill?.id ? added : 0)) : 0;
   const entered = amount.trim() === "" ? 0 : Number(amount);
   const after = Number.isFinite(entered) ? Math.max(0, roundMoney(due - entered)) : due;
 
@@ -108,6 +118,10 @@ export function PayDuesPanel() {
       setError("Choose a vendor.");
       return;
     }
+    if (payMode === "bill" && !payBill && entered > 0) {
+      setError("Choose the bill to pay.");
+      return;
+    }
     if (filledLines.length === 0 && (!Number.isFinite(entered) || entered <= 0)) {
       setError("Enter the amount paid.");
       return;
@@ -125,9 +139,13 @@ export function PayDuesPanel() {
       setError("Choose a payment date.");
       return;
     }
-    // Apply the payment to the oldest bills first, counting products added to the chosen bill.
+    // Apply the payment to the chosen bill, or to the oldest bills first, counting products added to a bill.
     let left = roundMoney(entered);
     const paymentLines: { purchaseId: Id<"purchases">; amount: number }[] = [];
+    if (payBill && left > 0.001) {
+      paymentLines.push({ purchaseId: payBill.id as Id<"purchases">, amount: left });
+      left = 0;
+    }
     for (const bill of bills) {
       if (left <= 0.001) break;
       const billOpen = bill.id === targetBill?.id ? roundMoney(bill.open + added) : bill.open;
@@ -158,7 +176,8 @@ export function PayDuesPanel() {
         note: note.trim() || "Dues payment",
         lines: paymentLines,
       });
-      navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
+      if (onDone) onDone();
+      else navigate(user.role === "worker" ? "/dashboard" : "/purchases/transactions");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this payment."));
       setSaving(false);
@@ -172,7 +191,7 @@ export function PayDuesPanel() {
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="block sm:col-span-3">
               <span className="text-xs font-medium tracking-wide text-slate-500">Vendor</span>
-              <select
+              <Select
                 aria-label="Vendor"
                 value={vendorId}
                 onChange={(event) => {
@@ -181,6 +200,7 @@ export function PayDuesPanel() {
                   setError("");
                   setNotice("");
                   setChosenBillId("");
+                  setPayBillId("");
                   setLines([]);
                 }}
                 className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
@@ -191,7 +211,7 @@ export function PayDuesPanel() {
                     {party.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="block">
               <span className="text-xs font-medium tracking-wide text-slate-500">Payment date</span>
@@ -205,7 +225,7 @@ export function PayDuesPanel() {
             </label>
             <label className="block">
               <span className="text-xs font-medium tracking-wide text-slate-500">Method</span>
-              <select
+              <Select
                 aria-label="Payment method"
                 value={method}
                 onChange={(event) => setMethod(event.target.value as PaymentMethod)}
@@ -216,7 +236,7 @@ export function PayDuesPanel() {
                     {item.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {method !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
             <label className="block">
@@ -233,7 +253,35 @@ export function PayDuesPanel() {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium tracking-wide text-slate-500">Unpaid bills</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium tracking-wide text-slate-500">Unpaid bills</p>
+            <div role="radiogroup" aria-label="Pay towards" className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+              <span className="px-1.5 text-xs text-slate-500">Pay towards</span>
+              {(
+                [
+                  ["all", "All dues"],
+                  ["bill", "One bill"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={payMode === value}
+                  onClick={() => {
+                    setPayMode(value);
+                    setAmount("");
+                    setError("");
+                  }}
+                  className={`rounded-md px-3 py-1 font-medium ${
+                    payMode === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           {!vendorId ? (
             <p className="mt-3 text-sm text-slate-400">Select a vendor to see what is still owed.</p>
           ) : open === undefined ? (
@@ -242,9 +290,26 @@ export function PayDuesPanel() {
             <p className="mt-3 text-sm text-slate-500">This vendor has no remaining dues.</p>
           ) : (
             <ul className="mt-2 divide-y divide-slate-100 text-sm">
+              {payMode === "bill" && !payBill ? (
+                <li className="py-2 text-xs text-slate-500">Choose the bill to pay.</li>
+              ) : null}
               {bills.map((bill) => (
                 <li key={bill.id} className="flex items-center justify-between py-2">
-                  <span>
+                  <span className="flex items-center">
+                    {payMode === "bill" ? (
+                      <input
+                        type="radio"
+                        name="pay-bill"
+                        aria-label={`Pay ${bill.number}`}
+                        checked={payBillId === bill.id}
+                        onChange={() => {
+                          setPayBillId(bill.id);
+                          setAmount("");
+                          setError("");
+                        }}
+                        className="mr-2 size-4 accent-[#1e4bb8]"
+                      />
+                    ) : null}
                     <span className="font-medium text-slate-800">{bill.number}</span>
                     <span className="ml-2 text-xs text-slate-400">{formatDate(bill.date)}</span>
                   </span>
@@ -264,7 +329,7 @@ export function PayDuesPanel() {
               </div>
               <label className="block">
                 <span className="sr-only">Bill</span>
-                <select
+                <Select
                   aria-label="Bill to add products to"
                   value={targetBill?.id ?? ""}
                   onChange={(event) => setChosenBillId(event.target.value)}
@@ -275,32 +340,26 @@ export function PayDuesPanel() {
                       {bill.number} · {formatDate(bill.date)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
             {lines.length > 0 ? (
               <div className="mt-3 space-y-2">
                 {lines.map((line) => (
                   <div key={line.key} className="grid grid-cols-[minmax(0,1fr)_5rem_6rem_6rem_2rem] items-center gap-2">
-                    <select
-                      aria-label="Product"
+                    <ProductPicker
                       value={line.productId}
-                      onChange={(event) => {
-                        const product = productOptions.find((item) => item._id === event.target.value);
+                      options={productOptions}
+                      placeholder="Select product..."
+                      onChange={(productId) => {
+                        const product = productOptions.find((item) => item._id === productId);
                         patchLine(line.key, {
-                          productId: event.target.value,
+                          productId,
                           cost: product ? String(product.costPrice) : "",
                         });
                       }}
-                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
-                    >
-                      <option value="">Select product...</option>
-                      {productOptions.map((product) => (
-                        <option key={product._id} value={product._id}>
-                          {product.name}
-                        </option>
-                      ))}
-                    </select>
+                      className="h-9 w-full min-w-0 px-2"
+                    />
                     <input
                       aria-label="Quantity"
                       inputMode="decimal"
@@ -353,11 +412,14 @@ export function PayDuesPanel() {
       <section className="rounded-2xl border border-slate-200 bg-white p-4">
         <p className="text-xs font-medium tracking-wide text-slate-500">Payment summary</p>
         <div className="mt-3 flex items-end justify-between border-b border-slate-100 pb-3">
-          <span className="text-sm text-slate-600">Remaining dues</span>
+          <span className="text-sm text-slate-600">{payBill ? `Due on ${payBill.number}` : "Remaining dues"}</span>
           <span className="text-2xl font-bold text-rose-600">
-            {vendorId && open !== undefined ? formatMoney(due) : "—"}
+            {vendorId && open !== undefined && (payMode === "all" || payBill) ? formatMoney(due) : "—"}
           </span>
         </div>
+        {payBill ? (
+          <p className="mt-2 text-xs text-slate-500">All dues for this vendor: {formatMoney(totalDue)}</p>
+        ) : null}
         <label className="mt-3 block">
           <span className="text-xs font-medium tracking-wide text-slate-500">Amount paid (Rs.)</span>
           <input
@@ -379,12 +441,12 @@ export function PayDuesPanel() {
           onClick={() => setAmount(String(due))}
           className="mt-2 text-xs font-medium text-[#1e4bb8] hover:text-[#183f9a] disabled:text-slate-300"
         >
-          Pay full amount
+          {payMode === "bill" ? "Pay full bill" : "Pay full amount"}
         </button>
         <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
-          <span className="text-slate-600">Remaining after payment</span>
+          <span className="text-slate-600">{payBill ? `Left on ${payBill.number}` : "Remaining after payment"}</span>
           <span className={`font-semibold ${after > 0 ? "text-rose-600" : "text-emerald-700"}`}>
-            {vendorId && open !== undefined ? formatMoney(after) : "—"}
+            {vendorId && open !== undefined && (payMode === "all" || payBill) ? formatMoney(after) : "—"}
           </span>
         </div>
         {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}

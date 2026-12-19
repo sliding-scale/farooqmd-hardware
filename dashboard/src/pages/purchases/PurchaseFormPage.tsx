@@ -13,6 +13,7 @@ import { AddProductModal } from "../products/AddProductModal";
 import { paymentLabel, paymentMethods, type PaymentMethod } from "../sales/options";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
+import { Select } from "../../components/Select";
 
 type OrderStatus = "pending" | "received";
 
@@ -64,10 +65,14 @@ function emptyForm(): FormState {
 
 type Tab = "order" | "dues";
 
-export function PurchaseFormPage() {
+// partyId and onDone let another screen (the vendor ledger) open both tabs for one vendor.
+// There the tab is kept here instead of in the address, so the ledger's own address is left alone.
+export function PurchaseFormPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const [params, setParams] = useSearchParams();
-  if (params.get("id")) return <PurchaseOrderForm />;
-  const tab: Tab = params.get("tab") === "dues" ? "dues" : "order";
+  const [embeddedTab, setEmbeddedTab] = useState<Tab>("order");
+  const embedded = onDone !== undefined;
+  if (!embedded && params.get("id")) return <PurchaseOrderForm />;
+  const tab: Tab = embedded ? embeddedTab : params.get("tab") === "dues" ? "dues" : "order";
   return (
     <div>
       <div role="tablist" aria-label="Purchase actions" className="mb-5 inline-flex rounded-xl bg-slate-100 p-1">
@@ -82,7 +87,9 @@ export function PurchaseFormPage() {
             type="button"
             role="tab"
             aria-selected={tab === value}
-            onClick={() => setParams(value === "dues" ? { tab: "dues" } : {}, { replace: true })}
+            onClick={() =>
+              embedded ? setEmbeddedTab(value) : setParams(value === "dues" ? { tab: "dues" } : {}, { replace: true })
+            }
             className={`rounded-lg px-4 py-1.5 text-sm font-medium ${
               tab === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
             }`}
@@ -95,16 +102,18 @@ export function PurchaseFormPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Pay dues</h1>
           <p className="mt-1 text-sm text-slate-500">Pay off what is still owed to a vendor.</p>
-          <PayDuesPanel />
+          <PayDuesPanel partyId={partyId} onDone={onDone} />
         </div>
       ) : (
-        <PurchaseOrderForm />
+        <PurchaseOrderForm partyId={partyId} onDone={onDone} />
       )}
     </div>
   );
 }
 
-function PurchaseOrderForm() {
+// partyId and onDone let another screen (the vendor ledger) open this form for one vendor
+// and get control back after saving.
+export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const [params] = useSearchParams();
   const rawId = params.get("id");
   const purchaseId = rawId ? (rawId as Id<"purchases">) : undefined;
@@ -123,6 +132,13 @@ function PurchaseOrderForm() {
   const [addingProduct, setAddingProduct] = useState(false);
   // A product just created here; it is put on a line once the product list includes it.
   const [newProductId, setNewProductId] = useState("");
+
+  const [seededParty, setSeededParty] = useState(false);
+  if (partyId && !purchaseId && !seededParty && parties) {
+    const party = parties.find((item) => item._id === partyId);
+    setSeededParty(true);
+    if (party) setForm((current) => ({ ...current, vendorId: party._id, billingAddress: party.address ?? "" }));
+  }
 
   if (purchase && form.key !== purchase._id) {
     setForm({
@@ -264,7 +280,8 @@ function PurchaseOrderForm() {
     try {
       if (purchaseId) await updatePurchase({ id: purchaseId, ...payload });
       else await createPurchase(payload);
-      navigate(user.role === "worker" ? "/dashboard" : "/purchases");
+      if (onDone) onDone();
+      else navigate(user.role === "worker" ? "/dashboard" : "/purchases");
     } catch (caught) {
       setError(errorMessage(caught, "Could not save this purchase order."));
       setSaving(false);
@@ -291,7 +308,7 @@ function PurchaseOrderForm() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
                   <span className="text-xs font-medium tracking-wide text-slate-500">Vendor</span>
-                  <select
+                  <Select
                     aria-label="Vendor"
                     value={form.vendorId}
                     onChange={(event) => {
@@ -311,7 +328,7 @@ function PurchaseOrderForm() {
                         {party.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label className="block">
                   <span className="text-xs font-medium tracking-wide text-slate-500">Billing address</span>
@@ -526,7 +543,7 @@ function PurchaseOrderForm() {
             <div className="mt-3 space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm">
               <label className="block">
                 <span className="text-xs font-medium tracking-wide text-slate-500">Payment method</span>
-                <select
+                <Select
                   aria-label="Payment method"
                   value={form.payMethod}
                   onChange={(event) =>
@@ -539,7 +556,7 @@ function PurchaseOrderForm() {
                       {item.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               {form.payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
               {alreadyPaid > 0 ? (

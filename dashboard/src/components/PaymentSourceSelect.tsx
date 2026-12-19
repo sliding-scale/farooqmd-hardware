@@ -1,9 +1,10 @@
 import { bankOptionLabel } from "../pages/sales/options";
 import { ACCOUNT_PREFIX, type PaymentSource } from "./bankChoice";
+import { Select } from "./Select";
 
 export function PaymentSourceSelect({ source, className }: { source: PaymentSource; className: string }) {
   return (
-    <select
+    <Select
       aria-label="Payment method"
       value={source.value}
       onChange={(event) => source.setValue(event.target.value)}
@@ -16,6 +17,6 @@ export function PaymentSourceSelect({ source, className }: { source: PaymentSour
           {bankOptionLabel(option)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }

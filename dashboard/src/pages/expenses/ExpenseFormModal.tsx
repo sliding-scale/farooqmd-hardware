@@ -7,6 +7,7 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 import { InlineAddName } from "../../components/InlineAddName";
 import { type PaymentMethod } from "./paymentMethods";
+import { Select } from "../../components/Select";
 
 export type ExpenseDraft = {
   _id: Id<"expenses">;
@@ -149,7 +150,7 @@ export function ExpenseFormModal({
           </label>
           <label className="block text-sm font-medium text-slate-800">
             Category
-            <select
+            <Select
               aria-label="Category"
               value={categoryId}
               onChange={(event) => setCategoryId(event.target.value)}
@@ -161,7 +162,7 @@ export function ExpenseFormModal({
                   {category.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <InlineAddName
               label="Add Category"
               placeholder="Category name"

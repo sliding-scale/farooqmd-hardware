@@ -1,4 +1,5 @@
 import { api, useQuery, useMutation } from "../../lib/localApi";
+import { SearchSelect, partyOptionsOf } from "../../components/SearchSelect";
 import { Banknote, Minus, Plus, Printer, Save, Search, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +17,7 @@ import {
   type BankOption,
   type PaymentMethod,
 } from "./options";
+import { Select } from "../../components/Select";
 
 type PriceList = "retail" | "wholesale";
 
@@ -111,7 +113,36 @@ function clockLabel(date: Date) {
   return { day, time };
 }
 
-export function PosPage() {
+// The cart quantity: typed straight in. A valid number is applied as you type; a blank,
+// zero or rejected entry falls back to the cart's quantity when the field loses focus.
+function QtyInput({ label, qty, onCommit }: { label: string; qty: number; onCommit: (qty: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      inputMode="decimal"
+      value={draft ?? formatQty(qty)}
+      onFocus={(event) => {
+        setDraft(String(qty));
+        event.target.select();
+      }}
+      onChange={(event) => {
+        const text = event.target.value.replace(/[^0-9.]/g, "");
+        setDraft(text);
+        const next = Number(text);
+        if (text.trim() !== "" && Number.isFinite(next) && next > 0) onCommit(next);
+      }}
+      onBlur={() => setDraft(null)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+      }}
+      className="h-6 w-12 rounded-md border border-slate-200 bg-white text-center text-sm text-slate-800 outline-none focus:border-[#1e4bb8]"
+    />
+  );
+}
+
+// partyId lets another screen (the customer ledger) open the POS with that customer chosen.
+export function PosPage({ partyId }: { partyId?: string } = {}) {
   const products = useQuery(api.products.list);
   const categories = useQuery(api.categories.list);
   const parties = useQuery(api.parties.list);
@@ -136,6 +167,17 @@ export function PosPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [seededParty, setSeededParty] = useState(false);
+
+  if (partyId && !seededParty && parties) {
+    const party = parties.find((item) => item._id === partyId);
+    setSeededParty(true);
+    if (party) {
+      setWalkIn(false);
+      setCustomerId(party._id);
+      setBillingAddress(party.address ?? "");
+    }
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -453,11 +495,13 @@ export function PosPage() {
           <div className="grid grid-cols-1 gap-2 p-3 pb-0 sm:grid-cols-2">
             <label className="relative block">
               <UserRound className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-              <select
-                aria-label="Customer"
+              <SearchSelect
+                ariaLabel="Customer"
                 value={walkIn ? "walk-in" : customerId}
-                onChange={(event) => {
-                  const value = event.target.value;
+                options={[{ _id: "walk-in", name: "Walk-in customer" }, ...partyOptionsOf(customers)]}
+                searchPlaceholder="Search customers by name, phone or code..."
+                emptyText="No customers match."
+                onChange={(value) => {
                   if (value === "walk-in") {
                     setWalkIn(true);
                     setCustomerId("");
@@ -468,15 +512,8 @@ export function PosPage() {
                   setCustomerId(value);
                   setBillingAddress(party?.address ?? "");
                 }}
-                className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-sm text-slate-700"
-              >
-                <option value="walk-in">Walk-in customer</option>
-                {customers.map((party) => (
-                  <option key={party._id} value={party._id}>
-                    {party.name}
-                  </option>
-                ))}
-              </select>
+                className="h-10 w-full min-w-0 pr-2 pl-8"
+              />
             </label>
             <input
               aria-label="Billing address"
@@ -487,7 +524,7 @@ export function PosPage() {
             />
             <label className="relative block">
               <Banknote className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-              <select
+              <Select
                 aria-label="Payment method"
                 value={paymentChoice}
                 onChange={(event) => setPaymentChoice(event.target.value)}
@@ -504,7 +541,7 @@ export function PosPage() {
                     {bankOptionLabel(option)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <input
               aria-label="Cash received"
@@ -516,7 +553,7 @@ export function PosPage() {
             />
             {split ? (
               <>
-                <select
+                <Select
                   aria-label="Bank account for the bank amount"
                   value={splitKey}
                   onChange={(event) => setSplitAccount(event.target.value)}
@@ -528,7 +565,7 @@ export function PosPage() {
                       {bankOptionLabel(option)}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <input
                   aria-label="Bank amount"
                   inputMode="decimal"
@@ -572,7 +609,11 @@ export function PosPage() {
                         >
                           <Minus className="size-3" />
                         </button>
-                        <span className="w-6 text-center text-sm">{formatQty(line.qty)}</span>
+                        <QtyInput
+                          label={`Quantity for ${line.name}`}
+                          qty={line.qty}
+                          onCommit={(qty) => changeQty(line.productId, qty)}
+                        />
                         <button
                           type="button"
                           aria-label={`Increase ${line.name}`}

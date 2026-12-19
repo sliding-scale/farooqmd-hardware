@@ -145,3 +145,40 @@ body {
     box-shadow: none !important;
   }
 }
+
+/* Party ledger statement: kept off screen, printed on A4 on its own. */
+.ledger-print-root {
+  display: none;
+}
+
+@page ledger {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  body:has(.ledger-print-root) > :not(.ledger-print-root) {
+    display: none !important;
+  }
+
+  .ledger-print-root {
+    display: block !important;
+  }
+
+  .ledger-print-root,
+  .ledger-print-root * {
+    visibility: visible;
+  }
+
+  .ledger-sheet {
+    page: ledger;
+  }
+
+  .ledger-sheet thead {
+    display: table-header-group;
+  }
+
+  .ledger-sheet tfoot {
+    display: table-row-group;
+  }
+}

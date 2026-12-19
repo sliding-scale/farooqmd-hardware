@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { returnCredit } from "./partyBalance";
 
 const orderStatus = v.union(v.literal("pending"), v.literal("received"));
 const payMethod = v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"));
@@ -56,6 +57,11 @@ function money(value: number) {
 function readDate(value: number) {
   if (!Number.isFinite(value)) throw new Error("Choose a date.");
   return value;
+}
+
+// A purchase is "received" once its bill is fully paid, and "pending" while anything is due.
+function orderStatusFor(status: string) {
+  return status === "paid" ? ("received" as const) : ("pending" as const);
 }
 
 function paymentStatus(total: number, paid: number) {
@@ -245,7 +251,7 @@ export const list = query({
           number: purchase.number,
           vendorName: vendor?.name ?? "Vendor",
           date: purchase.date,
-          orderStatus: purchase.orderStatus,
+          orderStatus: orderStatusFor(purchase.status),
           stockReceived: stockIsIn(purchase),
           paymentStatus: purchase.status,
           total: purchase.total,
@@ -284,6 +290,7 @@ export const get = query({
     );
     return {
       ...purchase,
+      orderStatus: orderStatusFor(purchase.status),
       vendorName: vendor?.name ?? "Vendor",
       lines: detailed,
     };
@@ -317,10 +324,10 @@ export const payables = query({
       .withIndex("by_vendor", (q) => q.eq("vendorId", args.vendorId))
       .collect();
     const owed = purchases.reduce((sum, purchase) => sum + (purchase.total - purchase.amountPaid), 0);
-    const returned = returns.reduce((sum, row) => sum + row.total, 0);
+    const returned = returnCredit("vendor", returns);
     return {
       name: party.name,
-      balance: roundMoney(party.openingBalance + owed - returned),
+      balance: roundMoney((party.vendorOpeningBalance ?? 0) + owed - returned),
     };
   },
 });
@@ -347,7 +354,8 @@ export const create = mutation({
     const total = await writeLines(ctx, purchaseId, date, args.lines, false, true);
     const paid = readPayNow(args.payNow, total);
     await payWithOrder(ctx, purchaseId, vendor._id, date, paid, readPayMethod(args));
-    await ctx.db.patch(purchaseId, { total, amountPaid: paid, status: paymentStatus(total, paid) });
+    const status = paymentStatus(total, paid);
+    await ctx.db.patch(purchaseId, { total, amountPaid: paid, status, orderStatus: orderStatusFor(status) });
     return purchaseId;
   },
 });
@@ -376,7 +384,7 @@ export const update = mutation({
       number,
       vendorId: vendor._id,
       date,
-      orderStatus: args.orderStatus,
+      orderStatus: orderStatusFor(paymentStatus(total, amountPaid)),
       stockReceived: true,
       total,
       amountPaid,

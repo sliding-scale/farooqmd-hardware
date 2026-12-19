@@ -3,6 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { bankOptions as listBankOptions, resolveBankAccount } from "./bankKeys";
+import { returnCredit } from "./partyBalance";
 
 const lineArg = v.object({
   productId: v.id("products"),
@@ -404,7 +405,7 @@ export const balance = query({
     const owed = invoices
       .filter((invoice) => invoice._id !== args.exceptInvoiceId)
       .reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
-    const returned = returns.reduce((sum, row) => sum + row.total, 0);
+    const returned = returnCredit("customer", returns);
     return Math.round((party.openingBalance + owed - returned) * 100) / 100;
   },
 });
@@ -649,5 +650,80 @@ export const removePayment = mutation({
       }
     }
     await ctx.db.delete(payment._id);
+  },
+});
+
+// A customer's unpaid invoices, oldest first, for taking a receipt against them.
+export const openInvoices = query({
+  args: { customerId: v.id("parties") },
+  handler: async (ctx, args) => {
+    const party = await ctx.db.get(args.customerId);
+    if (!party || party.type === "vendor" || party.isWalkIn) return null;
+    const invoices = await ctx.db
+      .query("invoices")
+      .withIndex("by_customer", (q) => q.eq("customerId", args.customerId))
+      .collect();
+    const returns = await ctx.db
+      .query("salesReturns")
+      .withIndex("by_customer", (q) => q.eq("customerId", args.customerId))
+      .collect();
+    const owed = invoices.reduce((sum, invoice) => sum + (invoice.total - invoice.amountPaid), 0);
+    return {
+      name: party.name,
+      balance: Math.round((party.openingBalance + owed - returnCredit("customer", returns)) * 100) / 100,
+      invoices: invoices
+        .map((invoice) => ({
+          id: invoice._id,
+          number: invoice.number,
+          date: invoice.date,
+          total: invoice.total,
+          open: Math.round((invoice.total - invoice.amountPaid) * 100) / 100,
+        }))
+        .filter((invoice) => invoice.open > 0.001)
+        .sort((a, b) => a.date - b.date || a.number.localeCompare(b.number)),
+    };
+  },
+});
+
+// Money received from a customer, split across their unpaid invoices. Each part is its own payment.
+export const receivePayment = mutation({
+  args: {
+    customerId: v.id("parties"),
+    date: v.number(),
+    method: paymentMethod,
+    bankName: v.string(),
+    reference: v.string(),
+    note: v.string(),
+    lines: v.array(v.object({ invoiceId: v.id("invoices"), amount: v.number() })),
+  },
+  handler: async (ctx, args) => {
+    const customer = await ctx.db.get(args.customerId);
+    if (!customer || customer.type === "vendor" || customer.isWalkIn) throw new Error("Choose a customer.");
+    const date = readDate(args.date);
+    if (args.lines.length === 0) throw new Error("Choose an invoice to receive against.");
+    const bankName = args.method === "cash" ? undefined : args.bankName.trim() || undefined;
+    for (const line of args.lines) {
+      if (!Number.isFinite(line.amount) || line.amount <= 0) throw new Error("Amount must be more than zero.");
+      const amount = money(line.amount);
+      const invoice = await ctx.db.get(line.invoiceId);
+      if (!invoice || invoice.customerId !== customer._id) throw new Error("That invoice is not for this customer.");
+      const open = Math.round((invoice.total - invoice.amountPaid) * 100) / 100;
+      if (amount - open > 0.001) throw new Error(`${invoice.number} only has ${open} left to pay.`);
+      const amountPaid = Math.round((invoice.amountPaid + amount) * 100) / 100;
+      await ctx.db.patch(invoice._id, { amountPaid, status: statusFor(invoice.total, amountPaid) });
+      await ctx.db.insert("payments", {
+        number: await nextNumber(ctx, "PMT"),
+        partyId: customer._id,
+        direction: "in",
+        amount,
+        date,
+        invoiceId: invoice._id,
+        note: args.note.trim() || undefined,
+        method: args.method,
+        reference: args.reference.trim() || undefined,
+        bankName,
+      });
+    }
+    return null;
   },
 });

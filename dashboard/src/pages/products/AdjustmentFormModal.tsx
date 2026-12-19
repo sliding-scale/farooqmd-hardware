@@ -1,10 +1,12 @@
 import { SlideTable } from "../../components/SlideTable";
 import { api, useMutation } from "../../lib/localApi";
+import { ProductPicker } from "../../components/ProductPicker";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 import { adjustmentReasons, type AdjustmentReason } from "./adjustmentReasons";
+import { Select } from "../../components/Select";
 
 type AdjustmentProduct = {
   _id: Id<"products">;
@@ -185,7 +187,7 @@ export function AdjustmentFormModal({
             </label>
             <label className="block text-xs font-medium tracking-wide text-slate-500 uppercase">
               Reason
-              <select
+              <Select
                 aria-label="Reason"
                 value={reason}
                 onChange={(event) => setReason(event.target.value as AdjustmentReason | "")}
@@ -197,7 +199,7 @@ export function AdjustmentFormModal({
                     {item.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="block text-xs font-medium tracking-wide text-slate-500 uppercase">
               Reference # <span className="font-normal tracking-normal text-slate-400 normal-case">(optional)</span>
@@ -241,19 +243,13 @@ export function AdjustmentFormModal({
                       <tr key={line.key} className="border-t border-slate-100 align-top">
                         <td className="px-3 py-3 text-slate-400">{index + 1}</td>
                         <td className="px-3 py-2">
-                          <select
-                            aria-label={`Product ${index + 1}`}
+                          <ProductPicker
                             value={line.productId}
-                            onChange={(event) => updateLine(line.key, { productId: event.target.value })}
-                            className={fieldClass}
-                          >
-                            <option value="">Select product</option>
-                            {choices.map((item) => (
-                              <option key={item._id} value={item._id}>
-                                {item.name} · {item.sku}
-                              </option>
-                            ))}
-                          </select>
+                            options={choices}
+                            placeholder="Select product"
+                            onChange={(productId) => updateLine(line.key, { productId })}
+                            className="h-10 w-full min-w-40 px-3"
+                          />
                         </td>
                         <td className="px-3 py-3">
                           {product ? (

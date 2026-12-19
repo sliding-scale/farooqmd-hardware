@@ -1,4 +1,6 @@
 import { SlideTable } from "../../components/SlideTable";
+import { ProductPicker } from "../../components/ProductPicker";
+import { SearchSelect, partyOptionsOf } from "../../components/SearchSelect";
 import { api, useQuery, useMutation } from "../../lib/localApi";
 import { useAuth } from "../../lib/auth";
 import { PackagePlus, Plus, Printer, Save, Trash2 } from "lucide-react";
@@ -19,6 +21,7 @@ import {
   type BankOption,
   type PaymentMethod,
 } from "./options";
+import { Select } from "../../components/Select";
 
 type PriceList = "retail" | "wholesale";
 type PaymentChoice = PaymentMethod | typeof splitPayment;
@@ -89,7 +92,9 @@ function moneyInput(value: string) {
   return Number.isFinite(amount) ? amount : Number.NaN;
 }
 
-export function InvoiceFormPage() {
+// partyId and onDone let another screen (the customer ledger) open this form for one customer
+// and get control back after saving, instead of going to the invoice list.
+export function InvoiceFormPage({ partyId, onDone }: { partyId?: string; onDone?: () => void } = {}) {
   const [params] = useSearchParams();
   const rawId = params.get("id");
   const invoiceId = rawId ? (rawId as Id<"invoices">) : undefined;
@@ -103,6 +108,8 @@ export function InvoiceFormPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const afterSave = user.role === "worker" ? "/sales/pos" : "/sales/invoices";
+  const finish = () => (onDone ? onDone() : navigate(afterSave));
+  const [seededParty, setSeededParty] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -147,6 +154,12 @@ export function InvoiceFormPage() {
       next: invoice.lines.length + 1,
     });
   }
+  if (partyId && !invoiceId && !seededParty && parties) {
+    const party = parties.find((item) => item._id === partyId);
+    setSeededParty(true);
+    if (party) setForm((current) => ({ ...current, walkIn: false, customerId: party._id, billingAddress: party.address ?? "" }));
+  }
+
   if (!invoiceId && suggested && !form.numberSeeded) {
     setForm((current) => ({ ...current, number: suggested, numberSeeded: true }));
   }
@@ -323,7 +336,7 @@ export function InvoiceFormPage() {
         setSheet({ ...form, bankAccount: split ? splitKey : form.bankAccount });
         window.setTimeout(() => window.print(), 80);
       } else {
-        navigate(afterSave);
+        finish();
       }
       setSaving(false);
     } catch (caught) {
@@ -338,15 +351,15 @@ export function InvoiceFormPage() {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Invoice {sheet.number}</h1>
-            <p className="mt-1 text-sm text-slate-500">Saved. Print this bill or go back to the list.</p>
+            <p className="mt-1 text-sm text-slate-500">Saved. Print this bill or go back to the {onDone ? "ledger" : "list"}.</p>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => navigate(afterSave)}
+              onClick={finish}
               className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              {user.role === "worker" ? "Back to POS" : "Back to invoices"}
+              {onDone ? "Back to ledger" : user.role === "worker" ? "Back to POS" : "Back to invoices"}
             </button>
             <button
               type="button"
@@ -482,32 +495,29 @@ export function InvoiceFormPage() {
                 <div>
                   <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Customer</span>
                   <div className="mt-1.5 flex gap-2">
-                    <select
-                      aria-label="Customer"
-                      value={form.walkIn ? "walk-in" : form.customerId}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "walk-in") {
-                          setForm((current) => ({ ...current, walkIn: true, customerId: "", billingAddress: "" }));
-                          return;
-                        }
-                        const party = customers.find((item) => item._id === value);
-                        setForm((current) => ({
-                          ...current,
-                          walkIn: false,
-                          customerId: value,
-                          billingAddress: party?.address ?? "",
-                        }));
-                      }}
-                      className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
-                    >
-                      <option value="walk-in">Walk-in customer</option>
-                      {customers.map((party) => (
-                        <option key={party._id} value={party._id}>
-                          {party.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="min-w-0 flex-1">
+                      <SearchSelect
+                        ariaLabel="Customer"
+                        value={form.walkIn ? "walk-in" : form.customerId}
+                        options={[{ _id: "walk-in", name: "Walk-in customer" }, ...partyOptionsOf(customers)]}
+                        searchPlaceholder="Search customers by name, phone or code..."
+                        emptyText="No customers match."
+                        onChange={(value) => {
+                          if (value === "walk-in") {
+                            setForm((current) => ({ ...current, walkIn: true, customerId: "", billingAddress: "" }));
+                            return;
+                          }
+                          const party = customers.find((item) => item._id === value);
+                          setForm((current) => ({
+                            ...current,
+                            walkIn: false,
+                            customerId: value,
+                            billingAddress: party?.address ?? "",
+                          }));
+                        }}
+                        className="h-10 w-full px-3"
+                      />
+                    </div>
                     <button
                       type="button"
                       aria-label="Add customer"
@@ -540,7 +550,7 @@ export function InvoiceFormPage() {
                 </label>
                 <label className="block">
                   <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Payment</span>
-                  <select
+                  <Select
                     aria-label="Payment method"
                     value={form.paymentMethod}
                     disabled={Boolean(invoiceId) && form.paymentMethod === splitPayment}
@@ -557,7 +567,7 @@ export function InvoiceFormPage() {
                     {form.paymentMethod === splitPayment || !invoiceId ? (
                       <option value={splitPayment}>{splitPaymentLabel}</option>
                     ) : null}
-                  </select>
+                  </Select>
                 </label>
                 <label className="block">
                   <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">Invoice #</span>
@@ -600,26 +610,18 @@ export function InvoiceFormPage() {
                       </div>
                       <label className="mt-2 block text-xs text-slate-500">
                         Product
-                        <select
-                          aria-label="Product"
+                        <ProductPicker
                           value={line.productId}
-                          onChange={(event) =>
+                          options={productOptions.filter((product) => product._id === line.productId || !taken.has(product._id))}
+                          placeholder="Select product..."
+                          onChange={(productId) =>
                             updateLine(line.key, {
-                              productId: event.target.value,
-                              rate: rateFor(event.target.value, form.priceList),
+                              productId,
+                              rate: rateFor(productId, form.priceList),
                             })
                           }
-                          className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
-                        >
-                          <option value="">Select product...</option>
-                          {productOptions
-                            .filter((product) => product._id === line.productId || !taken.has(product._id))
-                            .map((product) => (
-                              <option key={product._id} value={product._id}>
-                                {product.name}
-                              </option>
-                            ))}
-                        </select>
+                          className="mt-1 h-10 w-full min-w-0 px-2"
+                        />
                       </label>
                       <label className="mt-2 block text-xs text-slate-500">
                         Description
@@ -694,26 +696,18 @@ export function InvoiceFormPage() {
                         <tr key={line.key} className="border-t border-slate-100">
                           <td className="px-3 py-2 text-slate-400">{index + 1}</td>
                           <td className="px-3 py-2">
-                            <select
-                              aria-label="Product"
+                            <ProductPicker
                               value={line.productId}
-                              onChange={(event) =>
+                              options={productOptions.filter((product) => product._id === line.productId || !taken.has(product._id))}
+                              placeholder="Select product..."
+                              onChange={(productId) =>
                                 updateLine(line.key, {
-                                  productId: event.target.value,
-                                  rate: rateFor(event.target.value, form.priceList),
+                                  productId,
+                                  rate: rateFor(productId, form.priceList),
                                 })
                               }
-                              className="h-9 w-full min-w-36 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
-                            >
-                              <option value="">Select product...</option>
-                              {productOptions
-                                .filter((product) => product._id === line.productId || !taken.has(product._id))
-                                .map((product) => (
-                                  <option key={product._id} value={product._id}>
-                                    {product.name}
-                                  </option>
-                                ))}
-                            </select>
+                              className="h-9 w-full min-w-36 px-2"
+                            />
                           </td>
                           <td className="px-3 py-2">
                             <input
@@ -910,7 +904,7 @@ export function InvoiceFormPage() {
             </div>
             {split ? (
               <div className="mt-4 space-y-2 text-sm">
-                <select
+                <Select
                   aria-label="Bank account for the bank amount"
                   value={splitKey}
                   disabled={Boolean(invoiceId)}
@@ -924,7 +918,7 @@ export function InvoiceFormPage() {
                       {bankOptionLabel(option)}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <label className="flex items-center justify-between gap-3">
                   <span className="text-slate-500">Paid · Bank</span>
                   <input

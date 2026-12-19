@@ -8,6 +8,7 @@ import { errorMessage } from "./sales/format";
 import { AddProductModal } from "./products/AddProductModal";
 import { ImportProductsModal } from "./products/ImportProductsModal";
 import { ProductEditModal, type ProductDraft } from "./products/ProductEditModal";
+import { Select } from "../components/Select";
 
 type StockFilter = "all" | "low";
 
@@ -135,7 +136,7 @@ export function ProductsPage() {
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none placeholder:text-slate-400 focus:border-blue-400"
           />
         </label>
-        <select
+        <Select
           aria-label="Filter by category"
           value={categoryId}
           onChange={(event) => setCategoryId(event.target.value)}
@@ -150,8 +151,8 @@ export function ProductsPage() {
                 {category.name}
               </option>
             ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by brand"
           value={brandId}
           onChange={(event) => setBrandId(event.target.value)}
@@ -166,8 +167,8 @@ export function ProductsPage() {
                 {brand.name}
               </option>
             ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by stock"
           value={stockFilter}
           onChange={(event) => setStockFilter(event.target.value as StockFilter)}
@@ -175,7 +176,7 @@ export function ProductsPage() {
         >
           <option value="all">All stock</option>
           <option value="low">Low stock</option>
-        </select>
+        </Select>
       </div>
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">

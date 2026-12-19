@@ -7,6 +7,7 @@ import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, inputDayKey } from "../sales/format";
 import { paymentLabel, paymentMethods, type PaymentMethod } from "../sales/options";
 import { RowMenu } from "../sales/RowMenu";
+import { Select } from "../../components/Select";
 
 type MethodFilter = "all" | PaymentMethod;
 type StatusFilter = "all" | "cleared" | "not_cleared";
@@ -127,7 +128,7 @@ export function TransactionsPage() {
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
           />
         </label>
-        <select
+        <Select
           aria-label="Filter by vendor"
           value={vendorId}
           onChange={(event) => setVendorId(event.target.value)}
@@ -139,8 +140,8 @@ export function TransactionsPage() {
               {vendor.name}
             </option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by type"
           value={method}
           onChange={(event) => setMethod(event.target.value as MethodFilter)}
@@ -152,8 +153,8 @@ export function TransactionsPage() {
               {item.label}
             </option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by status"
           value={status}
           onChange={(event) => setStatus(event.target.value as StatusFilter)}
@@ -162,7 +163,7 @@ export function TransactionsPage() {
           <option value="all">All statuses</option>
           <option value="not_cleared">Not cleared</option>
           <option value="cleared">Cleared</option>
-        </select>
+        </Select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-slate-500">
             From

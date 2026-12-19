@@ -4,6 +4,7 @@ import { Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Id } from "../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "./sales/format";
+import { Select } from "../components/Select";
 
 type Role = "admin" | "worker";
 
@@ -244,7 +245,7 @@ export function AdministrationPage() {
                   <td className="px-4 py-3 font-medium text-slate-800">{user.name}</td>
                   <td className="px-4 py-3 text-slate-600">{user.email}</td>
                   <td className="px-4 py-3">
-                    <select
+                    <Select
                       aria-label={`Role for ${user.name}`}
                       value={user.role}
                       disabled={saving || user.role === "admin"}
@@ -254,7 +255,7 @@ export function AdministrationPage() {
                     >
                       <option value="admin">Admin</option>
                       <option value="worker">Worker</option>
-                    </select>
+                    </Select>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
@@ -347,7 +348,7 @@ export function AdministrationPage() {
             </label>
             <label className="mt-4 block text-sm font-medium text-slate-800">
               Role
-              <select
+              <Select
                 aria-label="Role"
                 value={role}
                 disabled={roleLocked}
@@ -356,7 +357,7 @@ export function AdministrationPage() {
               >
                 <option value="admin">Admin</option>
                 <option value="worker">Worker</option>
-              </select>
+              </Select>
             </label>
             {roleLocked ? (
               <p className="mt-2 text-sm text-slate-500">

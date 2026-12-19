@@ -186,6 +186,8 @@ function compileInstaller(exePath) {
 }
 
 const installerOnly = process.argv.includes("--installer-only");
+// --windows skips the Mac installer.
+const windowsOnly = process.argv.includes("--windows");
 const url = installerOnly ? "" : convexUrl();
 const exe = join(release, "FarooqMD Hardware.exe");
 if (installerOnly && !existsSync(exe)) throw new Error("Build the shop program before the installer.");
@@ -269,7 +271,7 @@ rmSync(trial, { recursive: true, force: true });
 
 console.log("Compiling the installer.");
 compileInstaller(exe);
-if (!installerOnly) {
+if (!installerOnly && !windowsOnly) {
   await buildMacInstaller({
     root,
     release,
@@ -283,4 +285,4 @@ rmSync(join(release, "sea-config.json"), { force: true });
 rmSync(join(release, "hardware-shop.sed"), { force: true });
 rmSync(join(release, "payload"), { recursive: true, force: true });
 console.log(`Installer ready: ${join(release, "FarooqMD Hardware Setup.exe")}`);
-if (!installerOnly) console.log(`Mac installer ready: ${join(release, "FarooqMD Hardware Mac.zip")}`);
+if (!installerOnly && !windowsOnly) console.log(`Mac installer ready: ${join(release, "FarooqMD Hardware Mac.zip")}`);

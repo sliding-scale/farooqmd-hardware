@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
+import { Select } from "../../components/Select";
 
 export type ProductDraft = {
   _id: Id<"products">;
@@ -134,7 +135,7 @@ export function ProductEditModal({
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Category
-            <select
+            <Select
               value={categoryId}
               onChange={(event) => setCategoryId(event.target.value)}
               className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal outline-none focus:border-blue-400"
@@ -145,7 +146,7 @@ export function ProductEditModal({
                   {category.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               type="button"
               onClick={() => {
@@ -159,7 +160,7 @@ export function ProductEditModal({
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Brand
-            <select
+            <Select
               value={brandId}
               onChange={(event) => setBrandId(event.target.value)}
               className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal outline-none focus:border-blue-400"
@@ -170,7 +171,7 @@ export function ProductEditModal({
                   {brand.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               type="button"
               onClick={() => {

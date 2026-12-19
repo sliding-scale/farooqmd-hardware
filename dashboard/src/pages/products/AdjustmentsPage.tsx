@@ -6,6 +6,7 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { errorMessage } from "../sales/format";
 import { AdjustmentFormModal } from "./AdjustmentFormModal";
 import { adjustmentReasons, reasonClass, reasonLabel, type AdjustmentReason } from "./adjustmentReasons";
+import { Select } from "../../components/Select";
 
 const pageSize = 8;
 
@@ -191,7 +192,7 @@ export function AdjustmentsPage() {
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <select
+        <Select
           aria-label="Filter by product"
           value={productFilter}
           onChange={(event) => setProductFilter(event.target.value)}
@@ -203,8 +204,8 @@ export function AdjustmentsPage() {
               {product.name} · {product.sku}
             </option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by type"
           value={typeFilter}
           onChange={(event) => setTypeFilter(event.target.value as TypeFilter)}
@@ -213,8 +214,8 @@ export function AdjustmentsPage() {
           <option value="all">All types</option>
           <option value="in">Stock in</option>
           <option value="out">Stock out</option>
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter by reason"
           value={reasonFilter}
           onChange={(event) => setReasonFilter(event.target.value as AdjustmentReason | "all")}
@@ -226,7 +227,7 @@ export function AdjustmentsPage() {
               {item.label}
             </option>
           ))}
-        </select>
+        </Select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-slate-500">
             From

@@ -1,16 +1,19 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { nextCode, statusFor } from "./shared.mjs";
+import { nextCode, orderStatusFor, returnCredit, statusFor } from "./shared.mjs";
 
 export const queries = {
   "vendorPayments:openBills"(args) {
     const party = get("parties", args.vendorId);
     if (!party || party.type === "customer" || party.isWalkIn) return { name: "", balance: 0, bills: [] };
     const owed = all("purchases").filter((purchase) => purchase.vendorId === args.vendorId);
-    const returned = all("purchaseReturns").filter((row) => row.vendorId === args.vendorId).reduce((sum, row) => sum + row.total, 0);
+    const returned = returnCredit(
+      "vendor",
+      all("purchaseReturns").filter((row) => row.vendorId === args.vendorId),
+    );
     const open = owed.reduce((sum, purchase) => sum + (purchase.total - purchase.amountPaid), 0);
     return {
       name: party.name,
-      balance: Math.round((party.openingBalance + open - returned) * 100) / 100,
+      balance: Math.round(((party.vendorOpeningBalance ?? 0) + open - returned) * 100) / 100,
       bills: owed
         .map((purchase) => ({
           id: purchase._id,
@@ -78,7 +81,8 @@ export const mutations = {
       const open = Math.round((purchase.total - purchase.amountPaid) * 100) / 100;
       if (amount - open > 0.001) throw new Error(`${purchase.number} only has ${open} left to pay.`);
       const amountPaid = Math.round((purchase.amountPaid + amount) * 100) / 100;
-      patch("purchases", purchase._id, { amountPaid, status: statusFor(purchase.total, amountPaid) });
+      const status = statusFor(purchase.total, amountPaid);
+      patch("purchases", purchase._id, { amountPaid, status, orderStatus: orderStatusFor(status) });
       insert("payments", {
         number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
         partyId: vendor._id,
@@ -110,7 +114,8 @@ export const mutations = {
       const purchase = get("purchases", payment.purchaseId);
       if (purchase) {
         const amountPaid = Math.max(0, Math.round((purchase.amountPaid - payment.amount) * 100) / 100);
-        patch("purchases", purchase._id, { amountPaid, status: statusFor(purchase.total, amountPaid) });
+        const status = statusFor(purchase.total, amountPaid);
+      patch("purchases", purchase._id, { amountPaid, status, orderStatus: orderStatusFor(status) });
       }
     }
     remove("payments", payment._id);

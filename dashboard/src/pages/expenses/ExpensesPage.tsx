@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { formatMoney } from "../../lib/money";
 import { errorMessage } from "../sales/format";
 import { ExpenseFormModal, type ExpenseDraft } from "./ExpenseFormModal";
+import { Select } from "../../components/Select";
 
 function formatDate(value: number) {
   return new Date(value).toLocaleDateString("en-GB");
@@ -124,7 +125,7 @@ export function ExpensesPage() {
             className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm outline-none placeholder:text-slate-400 focus:border-blue-400"
           />
         </label>
-        <select
+        <Select
           aria-label="Filter by category"
           value={categoryId}
           onChange={(event) => setCategoryId(event.target.value)}
@@ -136,7 +137,7 @@ export function ExpensesPage() {
               {category.name}
             </option>
           ))}
-        </select>
+        </Select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-slate-500">
             From

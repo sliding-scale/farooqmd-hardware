@@ -1,5 +1,6 @@
 import { bankOptionLabel } from "../pages/sales/options";
 import type { BankChoice } from "./bankChoice";
+import { Select } from "./Select";
 
 export function BankSelect({
   choice,
@@ -22,7 +23,7 @@ export function BankSelect({
           No bank accounts added yet, so this is kept under unassigned bank money. Add one in Finance.
         </p>
       ) : (
-        <select
+        <Select
           aria-label={label}
           value={choice.key}
           onChange={(event) => choice.setKey(event.target.value)}
@@ -33,7 +34,7 @@ export function BankSelect({
               {bankOptionLabel(option)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </label>
   );
