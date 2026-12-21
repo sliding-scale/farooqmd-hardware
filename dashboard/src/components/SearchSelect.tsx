@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { focusNext } from "../lib/keyboardNav";
 
 export type SearchOption = {
   _id: string;
@@ -140,7 +141,13 @@ export function SearchSelect({
     } else if (event.key === "Enter") {
       event.preventDefault();
       const option = matches[active];
-      if (option) choose(option._id);
+      if (option) {
+        choose(option._id);
+        // Picked from the keyboard: carry on to the next field.
+        requestAnimationFrame(() => {
+          if (button.current) focusNext(button.current);
+        });
+      }
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -177,6 +184,7 @@ export function SearchSelect({
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        data-field
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={onButtonKeyDown}

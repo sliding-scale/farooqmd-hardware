@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { focusablesIn, markKeyboardNavigation } from "../../lib/keyboardNav";
 import { createPortal } from "react-dom";
 import { ChevronDown, Store } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -42,10 +43,11 @@ function NavGroup({
   const [open, setOpen] = useState(sectionActive);
 
   return (
-    <div>
+    <div data-nav-group>
       <button
         type="button"
         aria-expanded={open}
+        data-section-active={sectionActive ? "" : undefined}
         onClick={() => setOpen((value) => !value)}
         className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-blue-100/90 hover:bg-white/10 hover:text-white"
       >
@@ -71,6 +73,43 @@ function NavGroup({
       ) : null}
     </div>
   );
+}
+
+// The menu from the keyboard: up and down move, right or Enter opens a section or page,
+// left goes back up to the section.
+function onMenuKey(event: KeyboardEvent<HTMLElement>) {
+  const target = event.target as HTMLElement;
+  const items = focusablesIn(event.currentTarget);
+  const index = items.indexOf(target);
+  if (index === -1) return;
+  const isGroup = target.hasAttribute("aria-expanded");
+  const group = target.closest("[data-nav-group]");
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const next = items[index + (event.key === "ArrowDown" ? 1 : -1)];
+    next?.focus();
+    next?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    if (!isGroup) {
+      markKeyboardNavigation();
+      target.click();
+      return;
+    }
+    if (target.getAttribute("aria-expanded") !== "true") target.click();
+    // The section's pages appear after it opens.
+    requestAnimationFrame(() => {
+      const first = group ? focusablesIn(group).find((element) => element !== target) : undefined;
+      first?.focus();
+    });
+  } else if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    const button = group?.querySelector<HTMLElement>("[aria-expanded]");
+    if (!isGroup && button) button.focus();
+    else if (isGroup && target.getAttribute("aria-expanded") === "true") target.click();
+  } else if (event.key === "Enter" && !isGroup) {
+    markKeyboardNavigation();
+  }
 }
 
 export function Sidebar({ collapsed }: { collapsed: boolean }) {
@@ -105,7 +144,10 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           <p className="text-sm font-semibold tracking-tight">FarooqMD Hardware</p>
         )}
       </div>
-      <nav className={`sidebar-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>
+      <nav
+        data-sidebar-nav
+        onKeyDown={onMenuKey}
+        className={`sidebar-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-6 ${collapsed ? "px-2" : "px-3"}`}>
         {items.map((item) =>
           item.kind === "link" ? (
             <NavLink

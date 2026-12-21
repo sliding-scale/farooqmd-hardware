@@ -182,3 +182,9 @@ body {
     display: table-row-group;
   }
 }
+
+/* Show where the keyboard is: buttons, links, menu items and product cards. */
+:where(button, a, [tabindex]):focus-visible {
+  outline: 2px solid #f5a524;
+  outline-offset: 2px;
+}
