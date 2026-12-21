@@ -10,7 +10,7 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { PartyFormModal } from "../parties/PartyFormModal";
 import { AddProductModal } from "../products/AddProductModal";
-import { dateInputToMillis, errorMessage, formatDate, formatQty, lineAmount, millisToInput, todayInput } from "./format";
+import { dateInputToMillis, errorMessage, formatQty, lineAmount, millisToInput, todayInput } from "./format";
 import {
   bankOptionLabel,
   paymentLabel,
@@ -22,6 +22,8 @@ import {
   type PaymentMethod,
 } from "./options";
 import { Select } from "../../components/Select";
+import { ReceiptOverlay, type Receipt } from "./ReceiptSheet";
+import { printReceiptNow } from "./receipt";
 
 type PriceList = "retail" | "wholesale";
 type PaymentChoice = PaymentMethod | typeof splitPayment;
@@ -114,6 +116,8 @@ export function InvoiceFormPage({ partyId, onDone }: { partyId?: string; onDone?
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState<FormState | null>(null);
+  // When Save & Print was pressed, for the time on the receipt.
+  const [sheetAt, setSheetAt] = useState(0);
   const [addingParty, setAddingParty] = useState(false);
   const [addingProduct, setAddingProduct] = useState(false);
   // A product just created here; it is put on a line once the product list includes it.
@@ -333,8 +337,9 @@ export function InvoiceFormPage({ partyId, onDone }: { partyId?: string; onDone?
           bankPaid: split ? bank : undefined,
         });
       if (printAfter) {
+        setSheetAt(Date.now());
         setSheet({ ...form, bankAccount: split ? splitKey : form.bankAccount });
-        window.setTimeout(() => window.print(), 80);
+        window.setTimeout(printReceiptNow, 80);
       } else {
         finish();
       }
@@ -346,113 +351,44 @@ export function InvoiceFormPage({ partyId, onDone }: { partyId?: string; onDone?
   }
 
   if (sheet) {
+    const sheetDate = dateInputToMillis(sheet.date);
+    const today = sheet.date === todayInput();
+    const receipt: Receipt = {
+      number: sheet.number,
+      printedAt: today ? sheetAt : sheetDate,
+      hideTime: !today,
+      priceList: sheet.priceList,
+      customerName,
+      billingAddress: sheet.billingAddress,
+      paymentLabel: split ? splitPaymentLabel : paymentLabel(sheet.paymentMethod as PaymentMethod),
+      // What was paid now; an empty box means nothing was paid.
+      cashReceived: String(paidCash),
+      bankPaid: split ? paidBank : undefined,
+      lines: sheet.lines
+        .filter((line) => line.productId)
+        .map((line) => {
+          const qty = Number(line.qty);
+          const lineDiscount = moneyInput(line.discount);
+          return {
+            productId: line.productId,
+            name: productOptions.find((item) => item._id === line.productId)?.name ?? "Product",
+            description: line.description.trim(),
+            qty: Number.isFinite(qty) ? qty : 0,
+            price: line.rate,
+            discount: Number.isFinite(lineDiscount) && lineDiscount > 0 ? lineDiscount : 0,
+          };
+        }),
+      otherCharges: sheet.otherCharges,
+      discount: String(discountAmount),
+      notes: sheet.statement,
+      message: sheet.invoiceMessage,
+    };
     return (
-      <div>
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Invoice {sheet.number}</h1>
-            <p className="mt-1 text-sm text-slate-500">Saved. Print this bill or go back to the {onDone ? "ledger" : "list"}.</p>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={finish}
-              className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              {onDone ? "Back to ledger" : user.role === "worker" ? "Back to POS" : "Back to invoices"}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              <Printer className="size-4" />
-              Print
-            </button>
-          </div>
-        </div>
-        <article className="invoice-sheet rounded-2xl border border-slate-200 bg-white p-6 text-slate-800">
-          <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
-            <div>
-              <p className="text-lg font-semibold">FarooqMD Hardware</p>
-              <p className="text-sm capitalize text-slate-500">{sheet.priceList} invoice</p>
-            </div>
-            <div className="text-right text-sm">
-              <p className="font-semibold">{sheet.number}</p>
-              <p>{formatDate(dateInputToMillis(sheet.date))}</p>
-              <p>{paymentLabel(sheet.paymentMethod)}</p>
-            </div>
-          </div>
-          <div className="mt-4 text-sm">
-            <p className="font-medium">{customerName}</p>
-            <p className="text-slate-500">{sheet.billingAddress || "No billing address"}</p>
-          </div>
-          <table className="mt-5 w-full text-sm">
-            <thead className="text-left text-xs text-slate-500">
-              <tr>
-                <th className="py-2 font-medium">#</th>
-                <th className="py-2 font-medium">Product</th>
-                <th className="py-2 font-medium">Description</th>
-                <th className="py-2 text-right font-medium">Qty</th>
-                <th className="py-2 text-right font-medium">Rate</th>
-                <th className="py-2 text-right font-medium">Discount</th>
-                <th className="py-2 text-right font-medium">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sheet.lines.filter((line) => line.productId).map((line, index) => {
-                const product = productOptions.find((item) => item._id === line.productId);
-                return (
-                  <tr key={line.key} className="border-t border-slate-100">
-                    <td className="py-2">{index + 1}</td>
-                    <td className="py-2">{product?.name ?? "Product"}</td>
-                    <td className="py-2 text-slate-600">{line.description || "—"}</td>
-                    <td className="py-2 text-right">{formatQty(Number(line.qty))}</td>
-                    <td className="py-2 text-right">{formatMoney(Number(line.rate))}</td>
-                    <td className="py-2 text-right">{formatMoney(moneyInput(line.discount))}</td>
-                    <td className="py-2 text-right font-medium">{formatMoney(netLine(line))}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {sheet.invoiceMessage ? <p className="mt-4 text-sm">{sheet.invoiceMessage}</p> : null}
-          {sheet.statement ? <p className="mt-1 text-sm text-slate-500">{sheet.statement}</p> : null}
-          <dl className="mt-4 ml-auto w-full max-w-xs space-y-1 text-sm">
-            <div className="flex justify-between"><dt>Total quantity</dt><dd>{formatQty(totalQty)}</dd></div>
-            <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatMoney(subtotal)}</dd></div>
-            <div className="flex justify-between"><dt>Other charges</dt><dd>{formatMoney(Number.isFinite(charges) ? charges : 0)}</dd></div>
-            <div className="flex justify-between">
-              <dt>Discount</dt>
-              <dd>
-                {sheet.discountMode === "percent" ? `${discountValue || 0}%` : formatMoney(discountAmount)}
-              </dd>
-            </div>
-            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold">
-              <dt>Total</dt>
-              <dd>{formatMoney(bill)}</dd>
-            </div>
-            {split ? (
-              <>
-                <div className="flex justify-between gap-3">
-                  <dt>Paid by bank</dt>
-                  <dd>{formatMoney(paidBank)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt>Paid in cash</dt>
-                  <dd>{formatMoney(paidCash)}</dd>
-                </div>
-                {bill - paidTotal > 0.001 ? (
-                  <div className="flex justify-between font-semibold">
-                    <dt>Balance due</dt>
-                    <dd>{formatMoney(Math.round((bill - paidTotal) * 100) / 100)}</dd>
-                  </div>
-                ) : null}
-              </>
-            ) : null}
-          </dl>
-        </article>
-      </div>
+      <ReceiptOverlay
+        receipt={receipt}
+        onClose={finish}
+        closeLabel={onDone ? "Back to ledger" : user.role === "worker" ? "Back to POS" : "Back to invoices"}
+      />
     );
   }
 
