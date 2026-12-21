@@ -1,5 +1,5 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { nextCode, orderStatusFor, returnCredit, statusFor } from "./shared.mjs";
+import { nextCode, orderStatusFor, readBankAmount, returnCredit, splitAcross, statusFor } from "./shared.mjs";
 
 export const queries = {
   "vendorPayments:openBills"(args) {
@@ -73,7 +73,13 @@ export const mutations = {
     if (!vendor || vendor.type === "customer" || vendor.isWalkIn) throw new Error("Choose a vendor.");
     if (!Number.isFinite(args.date)) throw new Error("Choose a date.");
     if (!args.lines?.length) throw new Error("Choose a bill to pay.");
-    for (const line of args.lines) {
+    const amounts = args.lines.map((line) => Math.round(Number(line.amount) * 100) / 100);
+    const total = amounts.reduce((sum, amount) => sum + (Number.isFinite(amount) ? amount : 0), 0);
+    // Split (cash + bank): the bank amount pays the first bills, the rest is cash.
+    const bank = readBankAmount(args.method, args.bankAmount, total);
+    const parts = splitAcross(amounts, bank);
+    const bankName = args.bankName?.trim() || undefined;
+    for (const [index, line] of args.lines.entries()) {
       const amount = Number(line.amount);
       if (!Number.isFinite(amount) || amount <= 0) throw new Error("Amount must be more than zero.");
       const purchase = get("purchases", line.purchaseId);
@@ -83,19 +89,28 @@ export const mutations = {
       const amountPaid = Math.round((purchase.amountPaid + amount) * 100) / 100;
       const status = statusFor(purchase.total, amountPaid);
       patch("purchases", purchase._id, { amountPaid, status, orderStatus: orderStatusFor(status) });
-      insert("payments", {
-        number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
-        partyId: vendor._id,
-        direction: "out",
-        amount: Math.round(amount * 100) / 100,
-        date: args.date,
-        purchaseId: purchase._id,
-        note: args.note?.trim() || undefined,
-        method: args.method,
-        reference: args.reference?.trim() || undefined,
-        bankName: args.method === "cash" ? undefined : args.bankName?.trim() || undefined,
-        clearanceStatus: args.status,
-      }, { dirty: 0 });
+      const pay = (part, method, partBank) => {
+        if (!(part > 0)) return;
+        insert("payments", {
+          number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+          partyId: vendor._id,
+          direction: "out",
+          amount: part,
+          date: args.date,
+          purchaseId: purchase._id,
+          note: args.note?.trim() || undefined,
+          method,
+          reference: args.reference?.trim() || undefined,
+          bankName: partBank,
+          clearanceStatus: args.status,
+        }, { dirty: 0 });
+      };
+      if (bank > 0) {
+        pay(parts[index].bank, "bank", bankName);
+        pay(parts[index].cash, "cash", undefined);
+      } else {
+        pay(Math.round(amount * 100) / 100, args.method, args.method === "cash" ? undefined : bankName);
+      }
     }
     enqueue("vendorPayments:record", args, null);
     return null;

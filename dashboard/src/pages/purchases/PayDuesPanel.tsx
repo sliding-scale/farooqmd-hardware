@@ -7,7 +7,9 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, lineAmount, todayInput } from "../sales/format";
-import { paymentMethods, type PaymentMethod } from "../sales/options";
+import { paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "../sales/options";
+import { SplitBankAmount } from "../../components/SplitBankAmount";
+import { splitBankError } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -35,7 +37,9 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
   const [vendorId, setVendorId] = useState(partyId ?? "");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayInput());
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod | typeof splitPayment>("cash");
+  // Split (cash + bank): the part paid by bank.
+  const [bankAmount, setBankAmount] = useState("");
   const bankChoice = useBankChoice();
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -153,6 +157,14 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
       paymentLines.push({ purchaseId: bill.id as Id<"purchases">, amount: take });
       left = roundMoney(left - take);
     }
+    const split = method === splitPayment && paymentLines.length > 0;
+    if (split) {
+      const message = splitBankError(bankAmount, roundMoney(entered));
+      if (message) {
+        setError(message);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
@@ -169,9 +181,10 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
       await record({
         vendorId: vendorId as Id<"parties">,
         date: millis,
-        method,
+        method: method === splitPayment ? "cash" : method,
         reference: "",
         bankName: method === "cash" ? "" : bankChoice.bankName,
+        bankAmount: split ? roundMoney(Number(bankAmount)) : undefined,
         status: "cleared",
         note: note.trim() || "Dues payment",
         lines: paymentLines,
@@ -228,7 +241,7 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
               <Select
                 aria-label="Payment method"
                 value={method}
-                onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+                onChange={(event) => setMethod(event.target.value as PaymentMethod | typeof splitPayment)}
                 className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
               >
                 {paymentMethods.map((item) => (
@@ -236,6 +249,7 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
                     {item.label}
                   </option>
                 ))}
+                <option value={splitPayment}>{splitPaymentLabel}</option>
               </Select>
             </label>
             {method !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
@@ -435,6 +449,17 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
             className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-right text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8] disabled:bg-slate-50"
           />
         </label>
+        {method === splitPayment ? (
+          <SplitBankAmount
+            className="mt-3 block"
+            value={bankAmount}
+            onChange={(value) => {
+              setBankAmount(value);
+              setError("");
+            }}
+            total={Number.isFinite(entered) && entered > 0 ? roundMoney(entered) : 0}
+          />
+        ) : null}
         <button
           type="button"
           disabled={!vendorId || due <= 0}

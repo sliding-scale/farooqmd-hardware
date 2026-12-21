@@ -188,7 +188,10 @@ function bankOtherBuckets(accounts, payments) {
     );
   }
   for (const expense of all("expenses")) {
-    if (!expense.paymentMethod || expense.paymentMethod === "cash") continue;
+    const bankPart = !expense.paymentMethod || expense.paymentMethod === "cash"
+      ? splitPart(expense.bankAmount, expense.amount)
+      : expense.amount;
+    if (!(bankPart > 0)) continue;
     const category = get("expenseCategories", expense.categoryId);
     add(
       expense.bankName,
@@ -198,19 +201,34 @@ function bankOtherBuckets(accounts, payments) {
         "Payment Out",
         textOr(expense.description, textOr(expense.payee, category?.name ?? "Expense")),
         false,
-        expense.amount,
+        bankPart,
       ),
     );
   }
   for (const row of all("salesReturns")) {
+    if (row.refundMethod === "cash" && splitPart(row.bankAmount, row.total) > 0) {
+      const bankPart = splitPart(row.bankAmount, row.total);
+      add(row.bankName, entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, bankPart));
+      continue;
+    }
     if ((row.refundMethod !== "transfer" && row.refundMethod !== "bank") || !(row.total > 0)) continue;
     add(row.bankName, entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, row.total));
   }
   for (const row of all("purchaseReturns")) {
+    if (row.refundMethod === "cash" && splitPart(row.bankAmount, row.total) > 0) {
+      const bankPart = splitPart(row.bankAmount, row.total);
+      add(row.bankName, entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, bankPart));
+      continue;
+    }
     if ((row.refundMethod !== "transfer" && row.refundMethod !== "bank") || !(row.total > 0)) continue;
     add(row.bankName, entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, row.total));
   }
   return buckets;
+}
+
+// Split (cash + bank): the bank part of a record paid partly in cash, capped at its total; 0 when not split.
+function splitPart(bankAmount, total) {
+  return (bankAmount ?? 0) > 0 ? Math.min(total, bankAmount ?? 0) : 0;
 }
 
 function paidIntoBank(invoice) {
@@ -304,6 +322,8 @@ function cashEntries(book, accounts, moves) {
   }
   for (const expense of all("expenses")) {
     if (expense.paymentMethod !== "cash" || !onOrAfter(expense.date, book.asOfDate)) continue;
+    const cashPart = roundMoney(expense.amount - splitPart(expense.bankAmount, expense.amount));
+    if (!(cashPart > 0)) continue;
     const category = get("expenseCategories", expense.categoryId);
     rows.push(
       entry(
@@ -312,17 +332,21 @@ function cashEntries(book, accounts, moves) {
         "Payment Out",
         textOr(expense.description, textOr(expense.payee, category?.name ?? "Expense")),
         false,
-        expense.amount,
+        cashPart,
       ),
     );
   }
   for (const row of all("salesReturns")) {
-    if (row.refundMethod !== "cash" || !(row.total > 0) || !onOrAfter(row.date, book.asOfDate)) continue;
-    rows.push(entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, row.total));
+    if (row.refundMethod !== "cash" || !onOrAfter(row.date, book.asOfDate)) continue;
+    const cashPart = roundMoney(row.total - splitPart(row.bankAmount, row.total));
+    if (!(cashPart > 0)) continue;
+    rows.push(entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, cashPart));
   }
   for (const row of all("purchaseReturns")) {
-    if (row.refundMethod !== "cash" || !(row.total > 0) || !onOrAfter(row.date, book.asOfDate)) continue;
-    rows.push(entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, row.total));
+    if (row.refundMethod !== "cash" || !onOrAfter(row.date, book.asOfDate)) continue;
+    const cashPart = roundMoney(row.total - splitPart(row.bankAmount, row.total));
+    if (!(cashPart > 0)) continue;
+    rows.push(entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, cashPart));
   }
   for (const move of moves) {
     if (!onOrAfter(move.date, book.asOfDate)) continue;

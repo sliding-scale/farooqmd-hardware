@@ -1,11 +1,22 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { readBankAmount } from "./bankKeys";
 
 const paymentMethod = v.union(v.literal("cash"), v.literal("bank"));
 
 function money(value: number) {
   if (!Number.isFinite(value) || value <= 0) throw new Error("Amount must be more than zero.");
   return Math.round(value * 100) / 100;
+}
+
+// The bank side of an expense. Split (cash + bank) is saved as "cash" with bankAmount paid from bankName.
+function expensePayment(args: { paymentMethod: "cash" | "bank"; bankName?: string; bankAmount?: number; amount: number }) {
+  const bankAmount = readBankAmount(args.paymentMethod, args.bankAmount, money(args.amount));
+  const named = args.bankName?.trim() || undefined;
+  return {
+    bankName: args.paymentMethod === "cash" && !(bankAmount > 0) ? undefined : named,
+    bankAmount: bankAmount > 0 ? bankAmount : undefined,
+  };
 }
 
 function optionalText(value: string | undefined) {
@@ -37,6 +48,8 @@ export const create = mutation({
     amount: v.number(),
     paymentMethod,
     bankName: v.optional(v.string()),
+    // Split (cash + bank): with paymentMethod "cash", the part paid from bankName.
+    bankAmount: v.optional(v.number()),
     payee: v.optional(v.string()),
     reference: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -50,7 +63,7 @@ export const create = mutation({
       categoryId: args.categoryId,
       amount: money(args.amount),
       paymentMethod: args.paymentMethod,
-      bankName: args.paymentMethod === "cash" ? undefined : args.bankName?.trim() || undefined,
+      ...expensePayment(args),
       payee: optionalText(args.payee),
       reference: optionalText(args.reference),
       description: optionalText(args.description),
@@ -66,6 +79,8 @@ export const update = mutation({
     amount: v.number(),
     paymentMethod,
     bankName: v.optional(v.string()),
+    // Split (cash + bank): with paymentMethod "cash", the part paid from bankName.
+    bankAmount: v.optional(v.number()),
     payee: v.optional(v.string()),
     reference: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -81,7 +96,7 @@ export const update = mutation({
       categoryId: args.categoryId,
       amount: money(args.amount),
       paymentMethod: args.paymentMethod,
-      bankName: args.paymentMethod === "cash" ? undefined : args.bankName?.trim() || undefined,
+      ...expensePayment(args),
       payee: optionalText(args.payee),
       reference: optionalText(args.reference),
       description: optionalText(args.description),

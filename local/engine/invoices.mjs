@@ -9,8 +9,10 @@ import {
   money,
   nextCode,
   positive,
+  readBankAmount,
   resolveBankAccount,
   roundQty,
+  splitAcross,
   statusFor,
 } from "./shared.mjs";
 
@@ -393,16 +395,27 @@ export const mutations = {
     if (!invoice) throw new Error("That invoice is no longer on the list.");
     const remaining = Math.round((invoice.total - invoice.amountPaid) * 100) / 100;
     if (invoice.status === "paid" || remaining <= 0) throw new Error("This invoice is already paid.");
-    insert("payments", {
-      number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
-      partyId: invoice.customerId,
-      direction: "in",
-      amount: remaining,
-      date: Date.now(),
-      invoiceId: invoice._id,
-      note: "Marked as paid",
-      ...paidWith(args),
-    }, { dirty: 0 });
+    const pay = (amount, how) => {
+      if (!(amount > 0)) return;
+      insert("payments", {
+        number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+        partyId: invoice.customerId,
+        direction: "in",
+        amount,
+        date: Date.now(),
+        invoiceId: invoice._id,
+        note: "Marked as paid",
+        ...how,
+      }, { dirty: 0 });
+    };
+    // Split (cash + bank): the bank part into the named bank, the rest in cash.
+    const bank = readBankAmount(args.method ?? "", args.bankAmount, remaining);
+    if (bank > 0) {
+      pay(bank, { method: "bank", bankName: args.bankName?.trim() || undefined });
+      pay(Math.round((remaining - bank) * 100) / 100, { method: "cash" });
+    } else {
+      pay(remaining, paidWith(args));
+    }
     patch("invoices", invoice._id, { status: "paid", amountPaid: invoice.total });
     enqueue("invoices:markPaid", args, args.id);
     return null;
@@ -426,7 +439,13 @@ export const mutations = {
     if (!Number.isFinite(args.date)) throw new Error("Choose a date.");
     if (!args.lines?.length) throw new Error("Choose an invoice to receive against.");
     if (!["cash", "bank", "transfer"].includes(args.method)) throw new Error("Choose a payment method.");
-    for (const line of args.lines) {
+    const amounts = args.lines.map((line) => Math.round(Number(line.amount) * 100) / 100);
+    const total = amounts.reduce((sum, amount) => sum + (Number.isFinite(amount) ? amount : 0), 0);
+    // Split (cash + bank): the bank amount pays the first invoices, the rest is cash.
+    const bank = readBankAmount(args.method, args.bankAmount, total);
+    const parts = splitAcross(amounts, bank);
+    const bankName = args.bankName?.trim() || undefined;
+    for (const [index, line] of args.lines.entries()) {
       const amount = Number(line.amount);
       if (!Number.isFinite(amount) || amount <= 0) throw new Error("Amount must be more than zero.");
       const invoice = get("invoices", line.invoiceId);
@@ -435,18 +454,27 @@ export const mutations = {
       if (amount - open > 0.001) throw new Error(`${invoice.number} only has ${open} left to pay.`);
       const amountPaid = Math.round((invoice.amountPaid + amount) * 100) / 100;
       patch("invoices", invoice._id, { amountPaid, status: statusFor(invoice.total, amountPaid) });
-      insert("payments", {
-        number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
-        partyId: customer._id,
-        direction: "in",
-        amount: Math.round(amount * 100) / 100,
-        date: args.date,
-        invoiceId: invoice._id,
-        note: args.note?.trim() || undefined,
-        method: args.method,
-        reference: args.reference?.trim() || undefined,
-        bankName: args.method === "cash" ? undefined : args.bankName?.trim() || undefined,
-      }, { dirty: 0 });
+      const pay = (part, method, partBank) => {
+        if (!(part > 0)) return;
+        insert("payments", {
+          number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+          partyId: customer._id,
+          direction: "in",
+          amount: part,
+          date: args.date,
+          invoiceId: invoice._id,
+          note: args.note?.trim() || undefined,
+          method,
+          reference: args.reference?.trim() || undefined,
+          bankName: partBank,
+        }, { dirty: 0 });
+      };
+      if (bank > 0) {
+        pay(parts[index].bank, "bank", bankName);
+        pay(parts[index].cash, "cash", undefined);
+      } else {
+        pay(Math.round(amount * 100) / 100, args.method, args.method === "cash" ? undefined : bankName);
+      }
     }
     enqueue("invoices:receivePayment", args, null);
     return null;

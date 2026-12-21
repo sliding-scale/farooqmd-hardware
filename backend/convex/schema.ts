@@ -164,6 +164,8 @@ export default defineSchema({
     date: v.number(),
     total: v.number(),
     bankName: v.optional(v.string()),
+    // Split refund (cash + bank): saved as "cash"; this part went through bankName and the rest in cash.
+    bankAmount: v.optional(v.number()),
     refundMethod: v.optional(
       v.union(v.literal("cash"), v.literal("transfer"), v.literal("credit")),
     ),
@@ -187,6 +189,8 @@ export default defineSchema({
     date: v.number(),
     total: v.number(),
     bankName: v.optional(v.string()),
+    // Split refund (cash + bank): saved as "cash"; this part went through bankName and the rest in cash.
+    bankAmount: v.optional(v.number()),
     refundMethod: v.optional(
       v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"), v.literal("credit")),
     ),
@@ -255,6 +259,8 @@ export default defineSchema({
     amount: v.number(),
     paymentMethod: v.union(v.literal("cash"), v.literal("bank")),
     bankName: v.optional(v.string()),
+    // Split (cash + bank): saved as "cash"; this part was paid from bankName and the rest in cash.
+    bankAmount: v.optional(v.number()),
     payee: v.optional(v.string()),
     reference: v.optional(v.string()),
     description: v.optional(v.string()),

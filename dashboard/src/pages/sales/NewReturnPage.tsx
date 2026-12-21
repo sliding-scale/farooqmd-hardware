@@ -8,7 +8,9 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, lineAmount, todayInput } from "./format";
-import { refundMethods, returnReasons, type RefundMethod } from "./options";
+import { refundMethods, returnReasons, splitPayment, splitPaymentLabel, type RefundMethod } from "./options";
+import { SplitBankAmount } from "../../components/SplitBankAmount";
+import { splitBankError } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -39,7 +41,9 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
   const finish = () => (onDone ? onDone() : navigate("/sales/returns"));
   const [bill, setBill] = useState("");
   const [date, setDate] = useState(() => todayInput());
-  const [refundMethod, setRefundMethod] = useState<RefundMethod>("cash");
+  const [refundMethod, setRefundMethod] = useState<RefundMethod | typeof splitPayment>("cash");
+  // Split refund (cash + bank): the part refunded from the bank.
+  const [refundBank, setRefundBank] = useState("");
   const bankChoice = useBankChoice();
   const [notes, setNotes] = useState("");
   const [lineState, setLineState] = useState({ key: "", next: 2, lines: [blankLine("line-1")] });
@@ -118,6 +122,14 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
         return;
       }
     }
+    const split = refundMethod === splitPayment;
+    if (split) {
+      const message = splitBankError(refundBank, Math.round(returnAmount * 100) / 100);
+      if (message) {
+        setError(message);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
@@ -125,8 +137,9 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
         customerId: customer.id,
         invoiceId: context?.invoice?.id,
         date: when,
-        refundMethod,
-        bankName: refundMethod === "transfer" ? bankChoice.bankName || undefined : undefined,
+        refundMethod: split ? "cash" : refundMethod,
+        bankName: refundMethod === "transfer" || split ? bankChoice.bankName || undefined : undefined,
+        bankAmount: split ? Math.round(Number(refundBank) * 100) / 100 : undefined,
         notes,
         lines: filled.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -240,7 +253,7 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
           <Select
             aria-label="Refund method"
             value={refundMethod}
-            onChange={(event) => setRefundMethod(event.target.value as RefundMethod)}
+            onChange={(event) => setRefundMethod(event.target.value as RefundMethod | typeof splitPayment)}
             className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
           >
             {refundMethods.map((method) => (
@@ -248,15 +261,27 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
                 {method.label}
               </option>
             ))}
+            <option value={splitPayment}>{splitPaymentLabel}</option>
           </Select>
         </label>
-        {refundMethod === "transfer" ? (
+        {refundMethod === "transfer" || refundMethod === splitPayment ? (
           <BankSelect
             choice={bankChoice}
             label="Refunded from bank"
             className="block text-sm"
             labelClassName="mb-1.5 block font-medium text-slate-700"
             selectClassName="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+          />
+        ) : null}
+        {refundMethod === splitPayment ? (
+          <SplitBankAmount
+            value={refundBank}
+            onChange={setRefundBank}
+            total={Math.round(returnAmount * 100) / 100}
+            label="Refunded by bank (Rs.)"
+            className="block text-sm"
+            labelClassName="mb-1.5 block font-medium text-slate-700"
+            inputClassName="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-right text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
           />
         ) : null}
         <label className="block text-sm sm:col-span-2">

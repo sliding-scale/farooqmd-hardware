@@ -28,6 +28,7 @@ export const returnReasons = ["Damaged", "Wrong item", "Changed mind", "Other"] 
 export type RefundMethod = (typeof refundMethods)[number]["value"];
 
 export function refundLabel(value: string) {
+  if (value === splitPayment) return splitPaymentLabel;
   return refundMethods.find((item) => item.value === value)?.label ?? "—";
 }
 
@@ -43,6 +44,7 @@ export type PurchaseRefundMethod = (typeof purchaseRefundMethods)[number]["value
 export const purchaseReturnReasons = ["Damaged", "Wrong item", "Defective", "Other"] as const;
 
 export function purchaseRefundLabel(value: string) {
+  if (value === splitPayment) return splitPaymentLabel;
   return purchaseRefundMethods.find((item) => item.value === value)?.label ?? "—";
 }
 

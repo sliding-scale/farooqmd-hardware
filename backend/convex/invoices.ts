@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { bankOptions as listBankOptions, resolveBankAccount } from "./bankKeys";
+import { bankOptions as listBankOptions, readBankAmount, resolveBankAccount, splitAcross } from "./bankKeys";
 import { returnCredit } from "./partyBalance";
 
 const lineArg = v.object({
@@ -598,7 +598,13 @@ export const update = mutation({
 });
 
 export const markPaid = mutation({
-  args: { id: v.id("invoices"), method: v.optional(paymentMethod), bankName: v.optional(v.string()) },
+  args: {
+    id: v.id("invoices"),
+    method: v.optional(paymentMethod),
+    bankName: v.optional(v.string()),
+    // Split (cash + bank): with method "cash", the part paid into bankName.
+    bankAmount: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const invoice = await ctx.db.get(args.id);
     if (!invoice) throw new Error("That invoice is no longer on the list.");
@@ -606,17 +612,32 @@ export const markPaid = mutation({
     if (invoice.status === "paid" || remaining <= 0) {
       throw new Error("This invoice is already paid.");
     }
-    await ctx.db.insert("payments", {
-      number: await nextNumber(ctx, "PMT"),
-      partyId: invoice.customerId,
-      direction: "in",
-      amount: remaining,
-      date: Date.now(),
-      invoiceId: invoice._id,
-      note: "Marked as paid",
-      method: args.method,
-      bankName: args.method && args.method !== "cash" ? args.bankName?.trim() || undefined : undefined,
-    });
+    const pay = async (amount: number, method: typeof args.method, bankName: string | undefined) => {
+      if (!(amount > 0)) return;
+      await ctx.db.insert("payments", {
+        number: await nextNumber(ctx, "PMT"),
+        partyId: invoice.customerId,
+        direction: "in",
+        amount,
+        date: Date.now(),
+        invoiceId: invoice._id,
+        note: "Marked as paid",
+        method,
+        bankName,
+      });
+    };
+    // Split (cash + bank): the bank part into the named bank, the rest in cash.
+    const bank = readBankAmount(args.method ?? "", args.bankAmount, remaining);
+    if (bank > 0) {
+      await pay(bank, "bank", args.bankName?.trim() || undefined);
+      await pay(Math.round((remaining - bank) * 100) / 100, "cash", undefined);
+    } else {
+      await pay(
+        remaining,
+        args.method,
+        args.method && args.method !== "cash" ? args.bankName?.trim() || undefined : undefined,
+      );
+    }
     await ctx.db.patch(invoice._id, { status: "paid", amountPaid: invoice.total });
   },
 });
@@ -692,6 +713,8 @@ export const receivePayment = mutation({
     date: v.number(),
     method: paymentMethod,
     bankName: v.string(),
+    // Split (cash + bank): with method "cash", the part paid into bankName.
+    bankAmount: v.optional(v.number()),
     reference: v.string(),
     note: v.string(),
     lines: v.array(v.object({ invoiceId: v.id("invoices"), amount: v.number() })),
@@ -701,8 +724,12 @@ export const receivePayment = mutation({
     if (!customer || customer.type === "vendor" || customer.isWalkIn) throw new Error("Choose a customer.");
     const date = readDate(args.date);
     if (args.lines.length === 0) throw new Error("Choose an invoice to receive against.");
-    const bankName = args.method === "cash" ? undefined : args.bankName.trim() || undefined;
-    for (const line of args.lines) {
+    const bankName = args.bankName.trim() || undefined;
+    const amounts = args.lines.map((line) => (Number.isFinite(line.amount) ? Math.round(line.amount * 100) / 100 : 0));
+    // Split (cash + bank): the bank amount pays the first invoices, the rest is cash.
+    const bank = readBankAmount(args.method, args.bankAmount, amounts.reduce((sum, amount) => sum + amount, 0));
+    const parts = splitAcross(amounts, bank);
+    for (const [index, line] of args.lines.entries()) {
       if (!Number.isFinite(line.amount) || line.amount <= 0) throw new Error("Amount must be more than zero.");
       const amount = money(line.amount);
       const invoice = await ctx.db.get(line.invoiceId);
@@ -711,18 +738,27 @@ export const receivePayment = mutation({
       if (amount - open > 0.001) throw new Error(`${invoice.number} only has ${open} left to pay.`);
       const amountPaid = Math.round((invoice.amountPaid + amount) * 100) / 100;
       await ctx.db.patch(invoice._id, { amountPaid, status: statusFor(invoice.total, amountPaid) });
-      await ctx.db.insert("payments", {
-        number: await nextNumber(ctx, "PMT"),
-        partyId: customer._id,
-        direction: "in",
-        amount,
-        date,
-        invoiceId: invoice._id,
-        note: args.note.trim() || undefined,
-        method: args.method,
-        reference: args.reference.trim() || undefined,
-        bankName,
-      });
+      const pay = async (part: number, method: typeof args.method, partBank: string | undefined) => {
+        if (!(part > 0)) return;
+        await ctx.db.insert("payments", {
+          number: await nextNumber(ctx, "PMT"),
+          partyId: customer._id,
+          direction: "in",
+          amount: part,
+          date,
+          invoiceId: invoice._id,
+          note: args.note.trim() || undefined,
+          method,
+          reference: args.reference.trim() || undefined,
+          bankName: partBank,
+        });
+      };
+      if (bank > 0) {
+        await pay(parts[index].bank, "bank", bankName);
+        await pay(parts[index].cash, "cash", undefined);
+      } else {
+        await pay(amount, args.method, args.method === "cash" ? undefined : bankName);
+      }
     }
     return null;
   },

@@ -1,5 +1,5 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { linesOf, money, nextCode, positive, roundQty } from "./shared.mjs";
+import { linesOf, money, nextCode, positive, readBankAmount, roundQty } from "./shared.mjs";
 
 export const queries = {
   "purchaseReturns:list"() {
@@ -17,7 +17,8 @@ export const queries = {
           vendorName: get("parties", row.vendorId)?.name ?? "Vendor",
           items: lines.map((line) => `${line.name} x${qtyText(line.qty)}`).join(", ") || "—",
           total: row.total,
-          refundMethod: row.refundMethod ?? "credit",
+          refundMethod: (row.bankAmount ?? 0) > 0 ? "split" : (row.refundMethod ?? "credit"),
+          bankAmount: row.bankAmount ?? 0,
           notes: row.notes ?? "",
           lines,
         };
@@ -52,13 +53,19 @@ export const mutations = {
       prepared.push({ productId: product._id, qty, rate, lineTotal, reason, deduct: line.deduct });
       total = Math.round((total + lineTotal) * 100) / 100;
     }
+    // Split refund (cash + bank): saved as "cash" with bankAmount received through bankName.
+    const bankAmount = readBankAmount(args.refundMethod, args.bankAmount, total);
     const id = insert("purchaseReturns", {
       number: nextCode(all("purchaseReturns"), "number", /^PR-(\d+)$/, "PR-"),
       vendorId: vendor._id,
       date: args.date,
       total,
       refundMethod: args.refundMethod,
-      bankName: args.refundMethod === "transfer" || args.refundMethod === "bank" ? args.bankName?.trim() || undefined : undefined,
+      bankName:
+        args.refundMethod === "transfer" || args.refundMethod === "bank" || bankAmount > 0
+          ? args.bankName?.trim() || undefined
+          : undefined,
+      bankAmount: bankAmount > 0 ? bankAmount : undefined,
       notes: args.notes?.trim() || undefined,
     });
     for (const line of prepared) {

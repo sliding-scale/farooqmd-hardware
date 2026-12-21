@@ -1,5 +1,15 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { uniqueName } from "./shared.mjs";
+import { readBankAmount, uniqueName } from "./shared.mjs";
+
+// The bank side of an expense. Split (cash + bank) is saved as "cash" with bankAmount paid from bankName.
+function expensePayment(args, amount) {
+  const bankAmount = readBankAmount(args.paymentMethod, args.bankAmount, Math.round(amount * 100) / 100);
+  const named = args.bankName?.trim() || undefined;
+  return {
+    bankName: args.paymentMethod === "cash" && !(bankAmount > 0) ? undefined : named,
+    bankAmount: bankAmount > 0 ? bankAmount : undefined,
+  };
+}
 
 export const queries = {
   "expenseCategories:list"() {
@@ -50,7 +60,7 @@ export const mutations = {
       categoryId: args.categoryId,
       amount: Math.round(amount * 100) / 100,
       paymentMethod: args.paymentMethod,
-      bankName: args.paymentMethod === "cash" ? undefined : args.bankName?.trim() || undefined,
+      ...expensePayment(args, amount),
       payee: args.payee?.trim() || undefined,
       reference: args.reference?.trim() || undefined,
       description: args.description?.trim() || undefined,
@@ -69,7 +79,7 @@ export const mutations = {
       categoryId: args.categoryId,
       amount: Math.round(amount * 100) / 100,
       paymentMethod: args.paymentMethod,
-      bankName: args.paymentMethod === "cash" ? undefined : args.bankName?.trim() || undefined,
+      ...expensePayment(args, amount),
       payee: args.payee?.trim() || undefined,
       reference: args.reference?.trim() || undefined,
       description: args.description?.trim() || undefined,

@@ -12,7 +12,9 @@ import {
   formatDate,
   todayInput,
 } from "./format";
-import { paymentMethods, type PaymentMethod } from "./options";
+import { paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "./options";
+import { SplitBankAmount } from "../../components/SplitBankAmount";
+import { splitBankError } from "../../components/splitPayment";
 
 function amountOf(value: string) {
   if (value.trim() === "") return 0;
@@ -35,7 +37,9 @@ export function ReceiptForm({
   const receive = useMutation(api.invoices.receivePayment);
   const bankChoice = useBankChoice();
   const [date, setDate] = useState(() => todayInput());
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod | typeof splitPayment>("cash");
+  // Split (cash + bank): the part received by bank.
+  const [bankAmount, setBankAmount] = useState("");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
@@ -105,14 +109,24 @@ export function ReceiptForm({
       setError("Enter an amount on at least one invoice.");
       return;
     }
+    const split = method === splitPayment;
+    if (split) {
+      const total = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
+      const message = splitBankError(bankAmount, total);
+      if (message) {
+        setError(message);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
       await receive({
         customerId: customerId as Id<"parties">,
         date: when,
-        method,
+        method: split ? "cash" : method,
         bankName: needsBank ? bankChoice.bankName : "",
+        bankAmount: split ? Math.round(Number(bankAmount) * 100) / 100 : undefined,
         reference,
         note,
         lines: lines.map((line) => ({
@@ -161,7 +175,7 @@ export function ReceiptForm({
                 aria-label="Receipt method"
                 value={method}
                 onChange={(event) =>
-                  setMethod(event.target.value as PaymentMethod)
+                  setMethod(event.target.value as PaymentMethod | typeof splitPayment)
                 }
                 className={field}
               >
@@ -170,6 +184,7 @@ export function ReceiptForm({
                     {item.label}
                   </option>
                 ))}
+                <option value={splitPayment}>{splitPaymentLabel}</option>
               </Select>
             </label>
             <label className="block">
@@ -198,6 +213,16 @@ export function ReceiptForm({
                 choice={bankChoice}
                 label="Bank"
                 labelClassName={label}
+              />
+            ) : null}
+            {method === splitPayment ? (
+              <SplitBankAmount
+                value={bankAmount}
+                onChange={setBankAmount}
+                total={Math.round(applied * 100) / 100}
+                label="Bank amount"
+                labelClassName={label}
+                inputClassName={`${field} text-right outline-none focus:border-[#1e4bb8]`}
               />
             ) : null}
           </div>

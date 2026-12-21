@@ -7,7 +7,15 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, lineAmount, todayInput } from "../sales/format";
-import { purchaseRefundMethods, purchaseReturnReasons, type PurchaseRefundMethod } from "../sales/options";
+import {
+  purchaseRefundMethods,
+  purchaseReturnReasons,
+  splitPayment,
+  splitPaymentLabel,
+  type PurchaseRefundMethod,
+} from "../sales/options";
+import { SplitBankAmount } from "../../components/SplitBankAmount";
+import { splitBankError } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -34,9 +42,12 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
   const [vendorId, setVendorId] = useState(partyId ?? "");
   const finish = () => (onDone ? onDone() : navigate("/purchases/returns"));
   const [date, setDate] = useState(() => todayInput());
-  const [method, setMethod] = useState<PurchaseRefundMethod>("credit");
+  const [method, setMethod] = useState<PurchaseRefundMethod | typeof splitPayment>("credit");
+  // Split refund (cash + bank): the part received into the bank.
+  const [refundBank, setRefundBank] = useState("");
   const bankChoice = useBankChoice();
-  const refundToBank = method === "bank" || method === "transfer";
+  const split = method === splitPayment;
+  const refundToBank = method === "bank" || method === "transfer" || split;
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<LineDraft[]>(() => [blankLine("line-1")]);
   const [nextKey, setNextKey] = useState(2);
@@ -92,14 +103,22 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
       setError("Choose a reason for each product.");
       return;
     }
+    if (split) {
+      const message = splitBankError(refundBank, Math.round(returnAmount * 100) / 100);
+      if (message) {
+        setError(message);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
       await createReturn({
         vendorId: selectedVendor,
         date: when,
-        refundMethod: method,
+        refundMethod: split ? "cash" : method,
         bankName: refundToBank ? bankChoice.bankName || undefined : undefined,
+        bankAmount: split ? Math.round(Number(refundBank) * 100) / 100 : undefined,
         notes,
         lines: filled.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -157,7 +176,7 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
               <Select
                 aria-label="Refund method"
                 value={method}
-                onChange={(event) => setMethod(event.target.value as PurchaseRefundMethod)}
+                onChange={(event) => setMethod(event.target.value as PurchaseRefundMethod | typeof splitPayment)}
                 className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
               >
                 {purchaseRefundMethods.map((item) => (
@@ -165,12 +184,22 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
                     {item.label}
                   </option>
                 ))}
+                <option value={splitPayment}>{splitPaymentLabel}</option>
               </Select>
             </label>
             {refundToBank ? (
               <BankSelect
                 choice={bankChoice}
                 label="Refunded into bank"
+                labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
+              />
+            ) : null}
+            {split ? (
+              <SplitBankAmount
+                value={refundBank}
+                onChange={setRefundBank}
+                total={Math.round(returnAmount * 100) / 100}
+                label="Received by bank"
                 labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
               />
             ) : null}
