@@ -53,9 +53,22 @@ export const queries = {
   "brands:list"() {
     return all("brands");
   },
+  "units:list"() {
+    return all("units");
+  },
 };
 
 export const mutations = {
+  // An existing unit with the same name is reused instead of added twice.
+  "units:create"(args) {
+    const name = String(args.name ?? "").trim();
+    if (!name) throw new Error("Enter a name.");
+    const existing = all("units").find((unit) => unit.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing._id;
+    const id = insert("units", { name });
+    enqueue("units:create", { name }, id);
+    return id;
+  },
   "categories:create"(args) {
     return createNamed("categories", "categories:create", args);
   },

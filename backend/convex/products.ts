@@ -3,13 +3,12 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 
-const genericUnits = ["Piece", "Box", "Kg", "Meter"];
-
 async function unitIdFor(ctx: MutationCtx, name: string | undefined) {
   const trimmed = name?.trim();
   if (!trimmed) return undefined;
-  if (!genericUnits.includes(trimmed)) throw new Error("Choose a unit.");
-  const existing = (await ctx.db.query("units").collect()).find((unit) => unit.name === trimmed);
+  const existing = (await ctx.db.query("units").collect()).find(
+    (unit) => unit.name.toLowerCase() === trimmed.toLowerCase(),
+  );
   if (existing) return existing._id;
   return await ctx.db.insert("units", { name: trimmed });
 }
