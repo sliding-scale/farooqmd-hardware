@@ -168,7 +168,7 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
         searchBox.current?.select();
         return;
       }
-      if (isTyping(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || isTyping(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
       if (document.querySelector("[role='dialog']")) return;
       const { visible: list, selectedKey: selected, statement: current } = keyState.current;
       const key = event.key.toLowerCase();
@@ -249,7 +249,8 @@ export function PartyLedgerPage({ side }: { side: LedgerSide }) {
   }
 
   return (
-    <div>
+    // This page moves through its own rows with the arrow keys.
+    <div data-own-arrows>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{text.title}</h1>

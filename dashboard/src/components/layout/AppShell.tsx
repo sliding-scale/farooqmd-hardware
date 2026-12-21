@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useLocalStatus } from "../../lib/localApi";
 import { Breadcrumbs } from "./Breadcrumbs";
+import { KeyboardHints } from "./KeyboardHints";
 import { Sidebar } from "./Sidebar";
+import { useKeyboardControls } from "./useKeyboardControls";
 
 function useNarrowScreen() {
   const [narrow, setNarrow] = useState(
@@ -27,6 +29,12 @@ export function AppShell() {
   const { reachable } = useLocalStatus();
   const pos = location.pathname === "/sales/pos";
   const menuOpen = narrow ? mobileOpen : !collapsed;
+
+  // Esc brings up the menu: the full sidebar on a wide screen, the drawer on a narrow one.
+  useKeyboardControls(() => {
+    if (narrow) setMobileOpen(true);
+    else setCollapsed(false);
+  });
 
   useEffect(() => {
     setMobileOpen(false);
@@ -75,6 +83,7 @@ export function AppShell() {
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white md:rounded-[20px]">
           <Breadcrumbs open={menuOpen} onToggleSidebar={toggleSidebar} />
           <div
+            data-keyboard-root
             className={
               pos
                 ? "min-h-0 flex-1 overflow-auto lg:overflow-hidden"
@@ -88,6 +97,7 @@ export function AppShell() {
             )}
             <Outlet />
           </div>
+          <KeyboardHints />
         </div>
       </div>
     </div>

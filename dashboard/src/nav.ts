@@ -338,3 +338,24 @@ export function breadcrumbsFor(pathname: string, role: "admin" | "worker" = "adm
   if (page) crumbs.push({ label: page.title });
   return crumbs;
 }
+
+// Keys that open the busiest pages from anywhere. F1, F5, F11 and F12 stay with the browser.
+export const shortcuts = [
+  { key: "F2", label: "POS", to: "/sales/pos" },
+  { key: "F3", label: "New invoice", to: "/sales/invoices/new" },
+  { key: "F4", label: "New purchase", to: "/purchases/new" },
+  { key: "F6", label: "Expenses", to: "/expenses" },
+  { key: "F7", label: "Customer ledger", to: "/ledgers/customers" },
+  { key: "F8", label: "Vendor ledger", to: "/ledgers/vendors" },
+  { key: "F9", label: "Products", to: "/products" },
+];
+
+// The shortcuts this person's menu lets them open.
+export function shortcutsForRole(role: "admin" | "worker") {
+  const paths = new Set<string>();
+  for (const item of navForRole(role)) {
+    if (item.kind === "link") paths.add(item.to);
+    else for (const link of item.children) paths.add(link.to);
+  }
+  return shortcuts.filter((shortcut) => paths.has(shortcut.to));
+}
