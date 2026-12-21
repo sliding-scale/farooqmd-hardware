@@ -1,5 +1,5 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { linesOf, money, nextCode, orderStatusFor, positive, returnCredit, roundQty, statusFor } from "./shared.mjs";
+import { linesOf, money, nextCode, orderStatusFor, positive, readBankAmount, returnCredit, roundQty, statusFor } from "./shared.mjs";
 
 function receiveLines(purchaseId, date, lines) {
   const touched = [];
@@ -61,24 +61,35 @@ const payMethods = ["cash", "bank", "transfer"];
 function readPayMethod(args) {
   const method = args.payMethod ?? "cash";
   if (!payMethods.includes(method)) throw new Error("Choose a payment method.");
-  const bankName = method === "cash" ? undefined : String(args.payBankName ?? "").trim() || undefined;
-  return { method, bankName };
+  const named = String(args.payBankName ?? "").trim() || undefined;
+  // Split (cash + bank): saved as "cash" with payBankAmount paid from the named bank.
+  return { method, bankName: method === "cash" ? undefined : named, splitBankName: named, bankAmount: args.payBankAmount };
 }
 
 function payWithOrder(purchaseId, vendorId, date, amount, how) {
   if (amount <= 0) return;
-  insert("payments", {
-    number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
-    partyId: vendorId,
-    direction: "out",
-    amount,
-    date,
-    purchaseId,
-    note: "Paid with purchase order",
-    method: how.method,
-    bankName: how.bankName,
-    clearanceStatus: "cleared",
-  }, { dirty: 0 });
+  const pay = (part, method, bankName) => {
+    if (!(part > 0)) return;
+    insert("payments", {
+      number: nextCode(all("payments"), "number", /^PMT-(\d+)$/, "PMT-"),
+      partyId: vendorId,
+      direction: "out",
+      amount: part,
+      date,
+      purchaseId,
+      note: "Paid with purchase order",
+      method,
+      bankName,
+      clearanceStatus: "cleared",
+    }, { dirty: 0 });
+  };
+  const bank = readBankAmount(how.method, how.bankAmount, amount);
+  if (bank > 0) {
+    pay(bank, "bank", how.splitBankName);
+    pay(Math.round((amount - bank) * 100) / 100, "cash", undefined);
+    return;
+  }
+  pay(amount, how.method, how.bankName);
 }
 
 function writeLines(purchaseId, lines) {

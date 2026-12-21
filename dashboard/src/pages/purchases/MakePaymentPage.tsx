@@ -9,7 +9,9 @@ import { useNavigate } from "react-router-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, todayInput } from "../sales/format";
-import { paymentMethods, type PaymentMethod } from "../sales/options";
+import { paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "../sales/options";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { Select } from "../../components/Select";
 
 type Clearance = "cleared" | "not_cleared";
@@ -17,9 +19,11 @@ type Clearance = "cleared" | "not_cleared";
 type Draft = {
   vendorId: string;
   date: string;
-  method: PaymentMethod;
+  method: PaymentMethod | typeof splitPayment;
   reference: string;
   bankName: string;
+  // Split (cash + bank): the part paid by bank.
+  bankAmount: SplitDraft;
   status: Clearance;
   amount: string;
   note: string;
@@ -33,6 +37,7 @@ function emptyDraft(): Draft {
     method: "cash",
     reference: "",
     bankName: "",
+    bankAmount: emptySplit,
     status: "cleared",
     amount: "",
     note: "",
@@ -125,15 +130,25 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
       setError("Payment amounts must be numbers.");
       return;
     }
+    const split = draft.method === splitPayment;
+    const total = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
+    if (split) {
+      const message = splitError(draft.bankAmount, total);
+      if (message) {
+        setError(message);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
       await record({
         vendorId,
         date,
-        method: draft.method,
+        method: draft.method === splitPayment ? "cash" : draft.method,
         reference: draft.reference,
         bankName: needsBank ? bankChoice.bankName : "",
+        bankAmount: split ? splitBank(draft.bankAmount, total) : undefined,
         status: draft.status,
         note: draft.note,
         lines,
@@ -194,7 +209,7 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
             <Select
               aria-label="Payment method"
               value={draft.method}
-              onChange={(event) => setDraft((current) => ({ ...current, method: event.target.value as PaymentMethod }))}
+              onChange={(event) => setDraft((current) => ({ ...current, method: event.target.value as Draft["method"] }))}
               className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
             >
               {paymentMethods.map((method) => (
@@ -202,6 +217,7 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
                   {method.label}
                 </option>
               ))}
+              <option value={splitPayment}>{splitPaymentLabel}</option>
             </Select>
           </label>
           <label className="block">
@@ -241,6 +257,18 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
             <BankSelect
               choice={bankChoice}
               label="Bank"
+              labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
+              allowUnassigned={draft.method === splitPayment}
+            />
+          ) : null}
+          {draft.method === splitPayment ? (
+            <SplitAmounts
+              className="contents"
+              value={draft.bankAmount}
+              onChange={(bankAmount) => setDraft((current) => ({ ...current, bankAmount }))}
+              total={Math.round(applied * 100) / 100}
+              cashLabel="Cash amount"
+              bankLabel="Bank amount"
               labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
             />
           ) : null}

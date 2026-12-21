@@ -40,16 +40,21 @@ export function useBankChoice(savedBankName?: string): BankChoice {
 // One choice for how money moved: cash, bank with no account named, or one of the added accounts.
 export const ACCOUNT_PREFIX = "account:";
 
+// Split (cash + bank) in a payment source: saved as "cash" plus a bank amount.
+export const SPLIT_SOURCE = "split";
+
 export type PaymentSource = {
   banks: BankOption[];
   value: string;
   setValue: (value: string) => void;
   method: "cash" | "bank";
+  // True when "Split (Cash + Bank)" is chosen; method is then "cash".
+  split: boolean;
   // The bank account's name to save; undefined for cash or plain "Bank".
   bankName: string | undefined;
 };
 
-export function usePaymentSource(saved?: { method?: string; bankName?: string }): PaymentSource {
+export function usePaymentSource(saved?: { method?: string; bankName?: string; bankAmount?: number }): PaymentSource {
   const options = useQuery(api.invoices.bankOptions);
   const banks: BankOption[] = options ?? [];
   const [picked, setPicked] = useState<string | null>(null);
@@ -57,7 +62,13 @@ export function usePaymentSource(saved?: { method?: string; bankName?: string })
     ? banks.find((option) => bankNameFor(option, banks).toLowerCase() === saved.bankName?.trim().toLowerCase())
     : undefined;
   const savedValue =
-    !saved?.method || saved.method === "cash" ? "cash" : savedAccount ? `${ACCOUNT_PREFIX}${savedAccount.key}` : "bank";
+    (saved?.bankAmount ?? 0) > 0
+      ? SPLIT_SOURCE
+      : !saved?.method || saved.method === "cash"
+        ? "cash"
+        : savedAccount
+          ? `${ACCOUNT_PREFIX}${savedAccount.key}`
+          : "bank";
   const value = picked ?? savedValue;
   const account = value.startsWith(ACCOUNT_PREFIX)
     ? banks.find((option) => option.key === value.slice(ACCOUNT_PREFIX.length))
@@ -66,7 +77,8 @@ export function usePaymentSource(saved?: { method?: string; bankName?: string })
     banks,
     value,
     setValue: setPicked,
-    method: value === "cash" ? "cash" : "bank",
+    method: value === "cash" || value === SPLIT_SOURCE ? "cash" : "bank",
+    split: value === SPLIT_SOURCE,
     bankName: account ? bankNameFor(account, banks) : undefined,
   };
 }

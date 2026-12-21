@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { readBankAmount, splitAcross } from "./bankKeys";
 import { returnCredit } from "./partyBalance";
 
 const method = v.union(v.literal("cash"), v.literal("bank"), v.literal("transfer"));
@@ -134,6 +135,8 @@ export const record = mutation({
     method,
     reference: v.string(),
     bankName: v.string(),
+    // Split (cash + bank): with method "cash", the part paid by bank from bankName.
+    bankAmount: v.optional(v.number()),
     status: clearanceStatus,
     note: v.string(),
     lines: v.array(
@@ -148,8 +151,12 @@ export const record = mutation({
     const date = readDate(args.date);
     if (args.lines.length === 0) throw new Error("Choose a bill to pay.");
     const reference = args.reference.trim();
-    const bankName = args.method === "cash" ? "" : args.bankName.trim();
-    for (const line of args.lines) {
+    const bankName = args.bankName.trim();
+    const amounts = args.lines.map((line) => money(line.amount));
+    // Split (cash + bank): the bank amount pays the first bills, the rest is cash.
+    const bank = readBankAmount(args.method, args.bankAmount, roundMoney(amounts.reduce((sum, amount) => sum + amount, 0)));
+    const parts = splitAcross(amounts, bank);
+    for (const [index, line] of args.lines.entries()) {
       const amount = money(line.amount);
       const purchase = await ctx.db.get(line.purchaseId);
       if (!purchase || purchase.vendorId !== vendor._id) throw new Error("That bill is not for this vendor.");
@@ -161,19 +168,28 @@ export const record = mutation({
         status: paymentStatus(purchase.total, amountPaid),
         orderStatus: orderStatusFor(paymentStatus(purchase.total, amountPaid)),
       });
-      await ctx.db.insert("payments", {
-        number: await nextNumber(ctx),
-        partyId: vendor._id,
-        direction: "out",
-        amount,
-        date,
-        purchaseId: purchase._id,
-        note: args.note.trim() || undefined,
-        method: args.method,
-        reference: reference || undefined,
-        bankName: bankName || undefined,
-        clearanceStatus: args.status,
-      });
+      const pay = async (part: number, method: typeof args.method, partBank: string | undefined) => {
+        if (!(part > 0)) return;
+        await ctx.db.insert("payments", {
+          number: await nextNumber(ctx),
+          partyId: vendor._id,
+          direction: "out",
+          amount: part,
+          date,
+          purchaseId: purchase._id,
+          note: args.note.trim() || undefined,
+          method,
+          reference: reference || undefined,
+          bankName: partBank,
+          clearanceStatus: args.status,
+        });
+      };
+      if (bank > 0) {
+        await pay(parts[index].bank, "bank", bankName || undefined);
+        await pay(parts[index].cash, "cash", undefined);
+      } else {
+        await pay(amount, args.method, args.method === "cash" ? undefined : bankName || undefined);
+      }
     }
   },
 });

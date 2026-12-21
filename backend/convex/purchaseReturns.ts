@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { readBankAmount } from "./bankKeys";
 
 const refundMethod = v.union(
   v.literal("cash"),
@@ -104,7 +105,8 @@ export const list = query({
           vendorName: vendor?.name ?? "Vendor",
           items: detailed.map((line) => `${line.name} x${qtyText(line.qty)}`).join(", ") || "—",
           total: row.total,
-          refundMethod: row.refundMethod ?? "credit",
+          refundMethod: (row.bankAmount ?? 0) > 0 ? "split" : (row.refundMethod ?? "credit"),
+          bankAmount: row.bankAmount ?? 0,
           notes: row.notes ?? "",
           lines: detailed,
         };
@@ -121,6 +123,8 @@ export const create = mutation({
     date: v.number(),
     refundMethod,
     bankName: v.optional(v.string()),
+    // Split refund (cash + bank): with refundMethod "cash", the part received through bankName.
+    bankAmount: v.optional(v.number()),
     notes: v.string(),
     lines: v.array(
       v.object({
@@ -158,6 +162,7 @@ export const create = mutation({
       total = roundMoney(total + lineTotal);
     }
 
+    const bankAmount = readBankAmount(args.refundMethod, args.bankAmount, total);
     const returnId = await ctx.db.insert("purchaseReturns", {
       number: await nextNumber(ctx),
       vendorId: vendor._id,
@@ -165,7 +170,10 @@ export const create = mutation({
       total,
       refundMethod: args.refundMethod,
       bankName:
-        args.refundMethod === "transfer" || args.refundMethod === "bank" ? args.bankName?.trim() || undefined : undefined,
+        args.refundMethod === "transfer" || args.refundMethod === "bank" || bankAmount > 0
+          ? args.bankName?.trim() || undefined
+          : undefined,
+      bankAmount: bankAmount > 0 ? bankAmount : undefined,
       notes: args.notes.trim() || undefined,
     });
     for (const line of prepared) {

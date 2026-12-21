@@ -1,5 +1,5 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
-import { detailLines, itemLabel, linesOf, money, nextCode, positive, returnCredit, roundQty } from "./shared.mjs";
+import { detailLines, itemLabel, linesOf, money, nextCode, positive, readBankAmount, returnCredit, roundQty } from "./shared.mjs";
 
 function returnableProducts(customerId, invoiceId) {
   const sold = new Map();
@@ -78,7 +78,8 @@ export const queries = {
           number: row.number,
           date: row.date,
           total: row.total,
-          refundMethod: row.refundMethod ?? "",
+          refundMethod: (row.bankAmount ?? 0) > 0 ? "split" : (row.refundMethod ?? ""),
+          bankAmount: row.bankAmount ?? 0,
           notes: row.notes ?? "",
           customerName: get("parties", row.customerId)?.name ?? "Unknown",
           invoiceNumber: row.invoiceId ? (get("invoices", row.invoiceId)?.number ?? "") : "",
@@ -136,6 +137,8 @@ export const mutations = {
       prepared.push({ product, qty, rate, lineTotal, reason });
       total = Math.round((total + lineTotal) * 100) / 100;
     }
+    // Split refund (cash + bank): saved as "cash" with bankAmount paid through bankName.
+    const bankAmount = readBankAmount(args.refundMethod, args.bankAmount, total);
     const id = insert("salesReturns", {
       number: nextCode(all("salesReturns"), "number", /^SR-(\d+)$/, "SR-"),
       customerId: args.customerId,
@@ -143,7 +146,11 @@ export const mutations = {
       date: args.date,
       total,
       refundMethod: args.refundMethod,
-      bankName: args.refundMethod === "transfer" || args.refundMethod === "bank" ? args.bankName?.trim() || undefined : undefined,
+      bankName:
+        args.refundMethod === "transfer" || args.refundMethod === "bank" || bankAmount > 0
+          ? args.bankName?.trim() || undefined
+          : undefined,
+      bankAmount: bankAmount > 0 ? bankAmount : undefined,
       notes: args.notes?.trim() || undefined,
     });
     for (const line of prepared) {

@@ -1,8 +1,17 @@
-import { bankOptionLabel } from "../pages/sales/options";
-import { ACCOUNT_PREFIX, type PaymentSource } from "./bankChoice";
+import { bankOptionLabel, splitPaymentLabel } from "../pages/sales/options";
+import { ACCOUNT_PREFIX, SPLIT_SOURCE, type PaymentSource } from "./bankChoice";
 import { Select } from "./Select";
 
-export function PaymentSourceSelect({ source, className }: { source: PaymentSource; className: string }) {
+// allowSplit adds "Split (Cash + Bank)"; the form then asks for the bank account and amount.
+export function PaymentSourceSelect({
+  source,
+  className,
+  allowSplit = false,
+}: {
+  source: PaymentSource;
+  className: string;
+  allowSplit?: boolean;
+}) {
   return (
     <Select
       aria-label="Payment method"
@@ -12,6 +21,7 @@ export function PaymentSourceSelect({ source, className }: { source: PaymentSour
     >
       <option value="cash">Cash</option>
       <option value="bank">Bank</option>
+      {allowSplit ? <option value={SPLIT_SOURCE}>{splitPaymentLabel}</option> : null}
       {source.banks.map((option) => (
         <option key={option.key} value={`${ACCOUNT_PREFIX}${option.key}`}>
           {bankOptionLabel(option)}

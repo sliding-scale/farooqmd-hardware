@@ -160,16 +160,33 @@ function customerRows(invoices, payments, returns, accounts, partyId) {
     const base = { date: row.date, created: row._creationTime, voucher: row.number, sourceType: "salesReturn", sourceId: row._id };
     rows.push(draft({ ...base, type: "SlRt", part: "", account: "Sales", credit: row.total, narration: String(row.notes ?? "").trim() }));
     if (isRefunded("customer", row.refundMethod)) {
-      rows.push(
-        draft({
-          ...base,
-          type: "Rfnd",
-          part: "refund",
-          account: refundAccount(row.refundMethod, row.bankName, accounts),
-          debit: row.total,
-          narration: "Refund paid",
-        }),
-      );
+      // Split refund (cash + bank): the bank part through the named account, the rest in cash.
+      const bankPart = row.refundMethod === "cash" && (row.bankAmount ?? 0) > 0 ? Math.min(row.total, row.bankAmount ?? 0) : 0;
+      if (bankPart > 0) {
+        rows.push(
+          draft({
+            ...base,
+            type: "Rfnd",
+            part: "refund-bank",
+            account: refundAccount("bank", row.bankName, accounts),
+            debit: bankPart,
+            narration: "Refund paid",
+          }),
+        );
+      }
+      const rest = roundMoney(row.total - bankPart);
+      if (rest > 0) {
+        rows.push(
+          draft({
+            ...base,
+            type: "Rfnd",
+            part: "refund",
+            account: refundAccount(row.refundMethod, row.bankName, accounts),
+            debit: rest,
+            narration: "Refund paid",
+          }),
+        );
+      }
     }
   }
   return rows;
@@ -241,16 +258,33 @@ function vendorRows(purchases, payments, returns, accounts, partyId) {
     const base = { date: row.date, created: row._creationTime, voucher: row.number, sourceType: "purchaseReturn", sourceId: row._id };
     rows.push(draft({ ...base, type: "PRt", part: "", account: "Purchases", debit: row.total, narration: String(row.notes ?? "").trim() }));
     if (isRefunded("vendor", row.refundMethod)) {
-      rows.push(
-        draft({
-          ...base,
-          type: "Rfnd",
-          part: "refund",
-          account: refundAccount(row.refundMethod, row.bankName, accounts),
-          credit: row.total,
-          narration: "Refund received",
-        }),
-      );
+      // Split refund (cash + bank): the bank part through the named account, the rest in cash.
+      const bankPart = row.refundMethod === "cash" && (row.bankAmount ?? 0) > 0 ? Math.min(row.total, row.bankAmount ?? 0) : 0;
+      if (bankPart > 0) {
+        rows.push(
+          draft({
+            ...base,
+            type: "Rfnd",
+            part: "refund-bank",
+            account: refundAccount("bank", row.bankName, accounts),
+            credit: bankPart,
+            narration: "Refund received",
+          }),
+        );
+      }
+      const rest = roundMoney(row.total - bankPart);
+      if (rest > 0) {
+        rows.push(
+          draft({
+            ...base,
+            type: "Rfnd",
+            part: "refund",
+            account: refundAccount(row.refundMethod, row.bankName, accounts),
+            credit: rest,
+            narration: "Refund received",
+          }),
+        );
+      }
     }
   }
   return rows;

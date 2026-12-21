@@ -220,7 +220,8 @@ function bankOtherBuckets(
     );
   }
   for (const expense of expenses) {
-    if (expense.paymentMethod === "cash") continue;
+    const bankPart = expense.paymentMethod === "cash" ? splitPart(expense.bankAmount, expense.amount) : expense.amount;
+    if (!(bankPart > 0)) continue;
     add(
       expense.bankName,
       entry(
@@ -229,19 +230,34 @@ function bankOtherBuckets(
         "Payment Out",
         textOr(expense.description, textOr(expense.payee, categories.get(expense.categoryId) ?? "Expense")),
         false,
-        expense.amount,
+        bankPart,
       ),
     );
   }
   for (const row of salesReturns) {
+    if (row.refundMethod === "cash" && splitPart(row.bankAmount, row.total) > 0) {
+      const bankPart = splitPart(row.bankAmount, row.total);
+      add(row.bankName, entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, bankPart));
+      continue;
+    }
     if (row.refundMethod !== "transfer" || !(row.total > 0)) continue;
     add(row.bankName, entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, row.total));
   }
   for (const row of purchaseReturns) {
+    if (row.refundMethod === "cash" && splitPart(row.bankAmount, row.total) > 0) {
+      const bankPart = splitPart(row.bankAmount, row.total);
+      add(row.bankName, entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, bankPart));
+      continue;
+    }
     if ((row.refundMethod !== "transfer" && row.refundMethod !== "bank") || !(row.total > 0)) continue;
     add(row.bankName, entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, row.total));
   }
   return buckets;
+}
+
+// Split (cash + bank): the bank part of a record paid partly in cash, capped at its total; 0 when not split.
+function splitPart(bankAmount: number | undefined, total: number) {
+  return (bankAmount ?? 0) > 0 ? Math.min(total, bankAmount ?? 0) : 0;
 }
 
 function paidIntoBank(invoice: Doc<"invoices"> | undefined): invoice is Doc<"invoices"> {
@@ -348,6 +364,8 @@ function cashEntries(
   }
   for (const expense of expenses) {
     if (expense.paymentMethod !== "cash" || !onOrAfter(expense.date, book.asOfDate)) continue;
+    const cashPart = roundMoney(expense.amount - splitPart(expense.bankAmount, expense.amount));
+    if (!(cashPart > 0)) continue;
     rows.push(
       entry(
         `exp:${expense._id}`,
@@ -355,17 +373,21 @@ function cashEntries(
         "Payment Out",
         textOr(expense.description, textOr(expense.payee, categories.get(expense.categoryId) ?? "Expense")),
         false,
-        expense.amount,
+        cashPart,
       ),
     );
   }
   for (const row of salesReturns) {
-    if (row.refundMethod !== "cash" || !(row.total > 0) || !onOrAfter(row.date, book.asOfDate)) continue;
-    rows.push(entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, row.total));
+    if (row.refundMethod !== "cash" || !onOrAfter(row.date, book.asOfDate)) continue;
+    const cashPart = roundMoney(row.total - splitPart(row.bankAmount, row.total));
+    if (!(cashPart > 0)) continue;
+    rows.push(entry(`sret:${row._id}`, row.date, "Payment Out", `Sales return ${row.number}`, false, cashPart));
   }
   for (const row of purchaseReturns) {
-    if (row.refundMethod !== "cash" || !(row.total > 0) || !onOrAfter(row.date, book.asOfDate)) continue;
-    rows.push(entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, row.total));
+    if (row.refundMethod !== "cash" || !onOrAfter(row.date, book.asOfDate)) continue;
+    const cashPart = roundMoney(row.total - splitPart(row.bankAmount, row.total));
+    if (!(cashPart > 0)) continue;
+    rows.push(entry(`pret:${row._id}`, row.date, "Payment In", `Purchase return ${row.number}`, true, cashPart));
   }
   for (const move of moves) {
     if (!onOrAfter(move.date, book.asOfDate)) continue;

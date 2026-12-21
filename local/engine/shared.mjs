@@ -118,3 +118,22 @@ export function isRefunded(side, refundMethod) {
 export function returnCredit(side, returns) {
   return returns.reduce((sum, row) => (isRefunded(side, row.refundMethod) ? sum : sum + row.total), 0);
 }
+
+// Split payment (cash + bank): saved as "cash" plus the part paid by bank. Returns that bank part, 0 when not split.
+export function readBankAmount(method, bankAmount, total) {
+  if (bankAmount === undefined || bankAmount === null || Number(bankAmount) === 0) return 0;
+  if (method !== "cash") throw new Error("A split payment is saved as cash plus a bank amount.");
+  const bank = money(bankAmount, "Bank amount");
+  if (bank - total > 0.001) throw new Error("Bank amount is more than the amount paid.");
+  return bank;
+}
+
+// Spreads a split's bank amount over several amounts in order; what is left of each is cash.
+export function splitAcross(amounts, bank) {
+  let left = bank;
+  return amounts.map((amount) => {
+    const bankPart = Math.round(Math.min(amount, left) * 100) / 100;
+    left = Math.round((left - bankPart) * 100) / 100;
+    return { bank: bankPart, cash: Math.round((amount - bankPart) * 100) / 100 };
+  });
+}

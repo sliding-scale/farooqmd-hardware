@@ -7,7 +7,10 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dayKey, errorMessage, formatDate, formatQty, inputDayKey } from "./format";
 import { priceListLabel, refundLabel } from "./options";
-import { usePaymentSource } from "../../components/bankChoice";
+import { useBankChoice, usePaymentSource } from "../../components/bankChoice";
+import { BankSelect } from "../../components/BankSelect";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { PaymentSourceSelect } from "../../components/PaymentSourceSelect";
 import { RowMenu } from "./RowMenu";
 import { Select } from "../../components/Select";
@@ -40,6 +43,8 @@ export function InvoicesPage() {
   const [actionError, setActionError] = useState("");
   const [payingId, setPayingId] = useState<string | null>(null);
   const paySource = usePaymentSource();
+  const splitAccount = useBankChoice();
+  const [payBankAmount, setPayBankAmount] = useState<SplitDraft>(emptySplit);
 
   const fromKey = inputDayKey(from);
   const toKey = inputDayKey(to);
@@ -78,13 +83,21 @@ export function InvoicesPage() {
 
   async function pay() {
     if (!paying) return;
+    if (paySource.split) {
+      const message = splitError(payBankAmount, paying.due);
+      if (message) {
+        setActionError(message);
+        return;
+      }
+    }
     setActing(true);
     setActionError("");
     try {
       await markPaid({
         id: paying.id as Id<"invoices">,
         method: paySource.method,
-        bankName: paySource.bankName,
+        bankName: paySource.split ? splitAccount.bankName || undefined : paySource.bankName,
+        bankAmount: paySource.split ? splitBank(payBankAmount, paying.due) : undefined,
       });
       setPayingId(null);
     } catch (caught) {
@@ -297,6 +310,7 @@ export function InvoicesPage() {
                                   onClick: () => {
                                     setActionError("");
                                     paySource.setValue("cash");
+                                    setPayBankAmount(emptySplit);
                                     setPayingId(row.id);
                                   },
                                 },
@@ -426,9 +440,16 @@ export function InvoicesPage() {
                 <span className="text-xs font-medium tracking-wide text-slate-500">Payment method</span>
                 <PaymentSourceSelect
                   source={paySource}
+                  allowSplit
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
                 />
               </label>
+              {paySource.split ? (
+                <>
+                  <BankSelect choice={splitAccount} label="Paid into bank" allowUnassigned />
+                  <SplitAmounts value={payBankAmount} onChange={setPayBankAmount} total={paying.due} />
+                </>
+              ) : null}
             </div>
             {actionError ? <p className="mt-3 text-sm text-rose-600">{actionError}</p> : null}
             <div className="mt-5 flex justify-end gap-2">

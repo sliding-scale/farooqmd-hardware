@@ -10,7 +10,9 @@ import { dateInputToMillis, errorMessage, lineAmount, millisToInput, todayInput 
 import { PayDuesPanel } from "./PayDuesPanel";
 import { ProductPicker } from "../../components/ProductPicker";
 import { AddProductModal } from "../products/AddProductModal";
-import { paymentLabel, paymentMethods, type PaymentMethod } from "../sales/options";
+import { paymentLabel, paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "../sales/options";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -36,7 +38,9 @@ type FormState = {
   supplierMessage: string;
   memo: string;
   paidNow: string;
-  payMethod: PaymentMethod;
+  payMethod: PaymentMethod | typeof splitPayment;
+  // Split (cash + bank): the part paid by bank.
+  payBank: SplitDraft;
   lines: LineDraft[];
   next: number;
 };
@@ -58,6 +62,7 @@ function emptyForm(): FormState {
     memo: "",
     paidNow: "",
     payMethod: "cash",
+    payBank: emptySplit,
     lines: [blankLine("line-1")],
     next: 2,
   };
@@ -153,6 +158,7 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
       memo: purchase.memo ?? "",
       paidNow: "",
       payMethod: "cash",
+      payBank: emptySplit,
       lines: purchase.lines.length
         ? purchase.lines.map((line, index) => ({
             key: `${purchase._id}-${index}`,
@@ -257,6 +263,14 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
       setError(`Amount paid cannot be more than ${formatMoney(openAmount)}.`);
       return;
     }
+    const split = form.payMethod === splitPayment && payNow > 0;
+    if (split) {
+      const message = splitError(form.payBank, payNow);
+      if (message) {
+        setError(message);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     const payload = {
@@ -268,8 +282,9 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
       supplierMessage: form.supplierMessage,
       memo: form.memo,
       payNow: Math.round(payNow * 100) / 100,
-      payMethod: form.payMethod,
+      payMethod: form.payMethod === splitPayment ? ("cash" as const) : form.payMethod,
       payBankName: form.payMethod !== "cash" ? bankChoice.bankName || undefined : undefined,
+      payBankAmount: split ? splitBank(form.payBank, payNow) : undefined,
       lines: lines.map((line) => ({
         productId: line.productId as Id<"products">,
         description: line.description,
@@ -547,7 +562,7 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
                   aria-label="Payment method"
                   value={form.payMethod}
                   onChange={(event) =>
-                    setForm((current) => ({ ...current, payMethod: event.target.value as PaymentMethod }))
+                    setForm((current) => ({ ...current, payMethod: event.target.value as FormState["payMethod"] }))
                   }
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
                 >
@@ -556,9 +571,19 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
                       {item.label}
                     </option>
                   ))}
+                  <option value={splitPayment}>{splitPaymentLabel}</option>
                 </Select>
               </label>
-              {form.payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
+              {form.payMethod !== "cash" ? (
+                <BankSelect choice={bankChoice} label="Paid from bank" allowUnassigned={form.payMethod === splitPayment} />
+              ) : null}
+              {form.payMethod === splitPayment ? (
+                <SplitAmounts
+                  value={form.payBank}
+                  onChange={(payBank) => setForm((current) => ({ ...current, payBank }))}
+                  total={Number.isFinite(payNow) ? payNow : 0}
+                />
+              ) : null}
               {alreadyPaid > 0 ? (
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Already paid</span>

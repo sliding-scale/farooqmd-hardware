@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { readBankAmount } from "./bankKeys";
 import { returnCredit } from "./partyBalance";
 
 const orderStatus = v.union(v.literal("pending"), v.literal("received"));
@@ -28,12 +29,14 @@ const purchaseFields = {
   // How the amount paid with the order was paid; a bank name ties it to a bank account.
   payMethod: v.optional(payMethod),
   payBankName: v.optional(v.string()),
+  // Split (cash + bank): with payMethod "cash", the part paid from payBankName.
+  payBankAmount: v.optional(v.number()),
 };
 
-function readPayMethod(args: { payMethod?: PayMethod; payBankName?: string }) {
+function readPayMethod(args: { payMethod?: PayMethod; payBankName?: string; payBankAmount?: number }) {
   const method = args.payMethod ?? "cash";
-  const bankName = method === "cash" ? undefined : (args.payBankName ?? "").trim() || undefined;
-  return { method, bankName };
+  const named = (args.payBankName ?? "").trim() || undefined;
+  return { method, bankName: method === "cash" ? undefined : named, splitBankName: named, bankAmount: args.payBankAmount };
 }
 
 function roundQty(value: number) {
@@ -94,21 +97,31 @@ async function payWithOrder(
   vendorId: Id<"parties">,
   date: number,
   amount: number,
-  how: { method: PayMethod; bankName?: string },
+  how: { method: PayMethod; bankName?: string; splitBankName?: string; bankAmount?: number },
 ) {
   if (amount <= 0) return;
-  await ctx.db.insert("payments", {
-    number: await nextPaymentNumber(ctx),
-    partyId: vendorId,
-    direction: "out",
-    amount,
-    date,
-    purchaseId,
-    note: "Paid with purchase order",
-    method: how.method,
-    bankName: how.bankName,
-    clearanceStatus: "cleared",
-  });
+  const pay = async (part: number, method: PayMethod, bankName: string | undefined) => {
+    if (!(part > 0)) return;
+    await ctx.db.insert("payments", {
+      number: await nextPaymentNumber(ctx),
+      partyId: vendorId,
+      direction: "out",
+      amount: part,
+      date,
+      purchaseId,
+      note: "Paid with purchase order",
+      method,
+      bankName,
+      clearanceStatus: "cleared",
+    });
+  };
+  const bank = readBankAmount(how.method, how.bankAmount, amount);
+  if (bank > 0) {
+    await pay(bank, "bank", how.splitBankName);
+    await pay(roundMoney(amount - bank), "cash", undefined);
+    return;
+  }
+  await pay(amount, how.method, how.bankName);
 }
 
 function stockIsIn(purchase: { orderStatus: string; stockReceived?: boolean }) {
