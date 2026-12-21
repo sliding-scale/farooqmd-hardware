@@ -10,8 +10,8 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, todayInput } from "../sales/format";
 import { paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "../sales/options";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { Select } from "../../components/Select";
 
 type Clearance = "cleared" | "not_cleared";
@@ -23,7 +23,7 @@ type Draft = {
   reference: string;
   bankName: string;
   // Split (cash + bank): the part paid by bank.
-  bankAmount: string;
+  bankAmount: SplitDraft;
   status: Clearance;
   amount: string;
   note: string;
@@ -37,7 +37,7 @@ function emptyDraft(): Draft {
     method: "cash",
     reference: "",
     bankName: "",
-    bankAmount: "",
+    bankAmount: emptySplit,
     status: "cleared",
     amount: "",
     note: "",
@@ -133,7 +133,7 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
     const split = draft.method === splitPayment;
     const total = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
     if (split) {
-      const message = splitBankError(draft.bankAmount, total);
+      const message = splitError(draft.bankAmount, total);
       if (message) {
         setError(message);
         return;
@@ -148,7 +148,7 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
         method: draft.method === splitPayment ? "cash" : draft.method,
         reference: draft.reference,
         bankName: needsBank ? bankChoice.bankName : "",
-        bankAmount: split ? Math.round(Number(draft.bankAmount) * 100) / 100 : undefined,
+        bankAmount: split ? splitBank(draft.bankAmount, total) : undefined,
         status: draft.status,
         note: draft.note,
         lines,
@@ -258,14 +258,17 @@ export function MakePaymentPage({ partyId, onDone }: { partyId?: string; onDone?
               choice={bankChoice}
               label="Bank"
               labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
+              allowUnassigned={draft.method === splitPayment}
             />
           ) : null}
           {draft.method === splitPayment ? (
-            <SplitBankAmount
+            <SplitAmounts
+              className="contents"
               value={draft.bankAmount}
               onChange={(bankAmount) => setDraft((current) => ({ ...current, bankAmount }))}
               total={Math.round(applied * 100) / 100}
-              label="Bank amount"
+              cashLabel="Cash amount"
+              bankLabel="Bank amount"
               labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
             />
           ) : null}

@@ -14,8 +14,8 @@ import {
   splitPaymentLabel,
   type PurchaseRefundMethod,
 } from "../sales/options";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -44,7 +44,7 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
   const [date, setDate] = useState(() => todayInput());
   const [method, setMethod] = useState<PurchaseRefundMethod | typeof splitPayment>("credit");
   // Split refund (cash + bank): the part received into the bank.
-  const [refundBank, setRefundBank] = useState("");
+  const [refundBank, setRefundBank] = useState<SplitDraft>(emptySplit);
   const bankChoice = useBankChoice();
   const split = method === splitPayment;
   const refundToBank = method === "bank" || method === "transfer" || split;
@@ -104,7 +104,7 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
       return;
     }
     if (split) {
-      const message = splitBankError(refundBank, Math.round(returnAmount * 100) / 100);
+      const message = splitError(refundBank, Math.round(returnAmount * 100) / 100);
       if (message) {
         setError(message);
         return;
@@ -118,7 +118,7 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
         date: when,
         refundMethod: split ? "cash" : method,
         bankName: refundToBank ? bankChoice.bankName || undefined : undefined,
-        bankAmount: split ? Math.round(Number(refundBank) * 100) / 100 : undefined,
+        bankAmount: split ? splitBank(refundBank, Math.round(returnAmount * 100) / 100) : undefined,
         notes,
         lines: filled.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -192,14 +192,17 @@ export function NewPurchaseReturnPage({ partyId, onDone }: { partyId?: string; o
                 choice={bankChoice}
                 label="Refunded into bank"
                 labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
+                allowUnassigned={split}
               />
             ) : null}
             {split ? (
-              <SplitBankAmount
+              <SplitAmounts
+                className="contents"
                 value={refundBank}
                 onChange={setRefundBank}
                 total={Math.round(returnAmount * 100) / 100}
-                label="Received by bank"
+                cashLabel="Received in cash"
+                bankLabel="Received by bank"
                 labelClassName="text-[11px] font-medium tracking-wide text-slate-400 uppercase"
               />
             ) : null}

@@ -9,8 +9,8 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, lineAmount, todayInput } from "./format";
 import { refundMethods, returnReasons, splitPayment, splitPaymentLabel, type RefundMethod } from "./options";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -43,7 +43,7 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
   const [date, setDate] = useState(() => todayInput());
   const [refundMethod, setRefundMethod] = useState<RefundMethod | typeof splitPayment>("cash");
   // Split refund (cash + bank): the part refunded from the bank.
-  const [refundBank, setRefundBank] = useState("");
+  const [refundBank, setRefundBank] = useState<SplitDraft>(emptySplit);
   const bankChoice = useBankChoice();
   const [notes, setNotes] = useState("");
   const [lineState, setLineState] = useState({ key: "", next: 2, lines: [blankLine("line-1")] });
@@ -124,7 +124,7 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
     }
     const split = refundMethod === splitPayment;
     if (split) {
-      const message = splitBankError(refundBank, Math.round(returnAmount * 100) / 100);
+      const message = splitError(refundBank, Math.round(returnAmount * 100) / 100);
       if (message) {
         setError(message);
         return;
@@ -139,7 +139,7 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
         date: when,
         refundMethod: split ? "cash" : refundMethod,
         bankName: refundMethod === "transfer" || split ? bankChoice.bankName || undefined : undefined,
-        bankAmount: split ? Math.round(Number(refundBank) * 100) / 100 : undefined,
+        bankAmount: split ? splitBank(refundBank, Math.round(returnAmount * 100) / 100) : undefined,
         notes,
         lines: filled.map((line) => ({
           productId: line.productId as Id<"products">,
@@ -271,16 +271,18 @@ export function NewReturnPage({ partyId, onDone }: { partyId?: string; onDone?: 
             className="block text-sm"
             labelClassName="mb-1.5 block font-medium text-slate-700"
             selectClassName="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+            allowUnassigned={refundMethod === splitPayment}
           />
         ) : null}
         {refundMethod === splitPayment ? (
-          <SplitBankAmount
+          <SplitAmounts
             value={refundBank}
             onChange={setRefundBank}
             total={Math.round(returnAmount * 100) / 100}
-            label="Refunded by bank (Rs.)"
-            className="block text-sm"
-            labelClassName="mb-1.5 block font-medium text-slate-700"
+            cashLabel="Refunded in cash (Rs.)"
+            bankLabel="Refunded by bank (Rs.)"
+            className="contents"
+            labelClassName="mb-1.5 block text-sm font-medium text-slate-700"
             inputClassName="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-right text-sm outline-none placeholder:text-slate-400 focus:border-[#1e4bb8]"
           />
         ) : null}

@@ -11,8 +11,8 @@ import { PayDuesPanel } from "./PayDuesPanel";
 import { ProductPicker } from "../../components/ProductPicker";
 import { AddProductModal } from "../products/AddProductModal";
 import { paymentLabel, paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "../sales/options";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -40,7 +40,7 @@ type FormState = {
   paidNow: string;
   payMethod: PaymentMethod | typeof splitPayment;
   // Split (cash + bank): the part paid by bank.
-  payBank: string;
+  payBank: SplitDraft;
   lines: LineDraft[];
   next: number;
 };
@@ -62,7 +62,7 @@ function emptyForm(): FormState {
     memo: "",
     paidNow: "",
     payMethod: "cash",
-    payBank: "",
+    payBank: emptySplit,
     lines: [blankLine("line-1")],
     next: 2,
   };
@@ -158,7 +158,7 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
       memo: purchase.memo ?? "",
       paidNow: "",
       payMethod: "cash",
-      payBank: "",
+      payBank: emptySplit,
       lines: purchase.lines.length
         ? purchase.lines.map((line, index) => ({
             key: `${purchase._id}-${index}`,
@@ -265,7 +265,7 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
     }
     const split = form.payMethod === splitPayment && payNow > 0;
     if (split) {
-      const message = splitBankError(form.payBank, payNow);
+      const message = splitError(form.payBank, payNow);
       if (message) {
         setError(message);
         return;
@@ -284,7 +284,7 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
       payNow: Math.round(payNow * 100) / 100,
       payMethod: form.payMethod === splitPayment ? ("cash" as const) : form.payMethod,
       payBankName: form.payMethod !== "cash" ? bankChoice.bankName || undefined : undefined,
-      payBankAmount: split ? Math.round(Number(form.payBank) * 100) / 100 : undefined,
+      payBankAmount: split ? splitBank(form.payBank, payNow) : undefined,
       lines: lines.map((line) => ({
         productId: line.productId as Id<"products">,
         description: line.description,
@@ -574,9 +574,11 @@ export function PurchaseOrderForm({ partyId, onDone }: { partyId?: string; onDon
                   <option value={splitPayment}>{splitPaymentLabel}</option>
                 </Select>
               </label>
-              {form.payMethod !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
+              {form.payMethod !== "cash" ? (
+                <BankSelect choice={bankChoice} label="Paid from bank" allowUnassigned={form.payMethod === splitPayment} />
+              ) : null}
               {form.payMethod === splitPayment ? (
-                <SplitBankAmount
+                <SplitAmounts
                   value={form.payBank}
                   onChange={(payBank) => setForm((current) => ({ ...current, payBank }))}
                   total={Number.isFinite(payNow) ? payNow : 0}

@@ -13,8 +13,8 @@ import {
   todayInput,
 } from "./format";
 import { paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "./options";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 
 function amountOf(value: string) {
   if (value.trim() === "") return 0;
@@ -39,7 +39,7 @@ export function ReceiptForm({
   const [date, setDate] = useState(() => todayInput());
   const [method, setMethod] = useState<PaymentMethod | typeof splitPayment>("cash");
   // Split (cash + bank): the part received by bank.
-  const [bankAmount, setBankAmount] = useState("");
+  const [bankAmount, setBankAmount] = useState<SplitDraft>(emptySplit);
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
@@ -110,9 +110,9 @@ export function ReceiptForm({
       return;
     }
     const split = method === splitPayment;
+    const total = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
     if (split) {
-      const total = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
-      const message = splitBankError(bankAmount, total);
+      const message = splitError(bankAmount, total);
       if (message) {
         setError(message);
         return;
@@ -126,7 +126,7 @@ export function ReceiptForm({
         date: when,
         method: split ? "cash" : method,
         bankName: needsBank ? bankChoice.bankName : "",
-        bankAmount: split ? Math.round(Number(bankAmount) * 100) / 100 : undefined,
+        bankAmount: split ? splitBank(bankAmount, total) : undefined,
         reference,
         note,
         lines: lines.map((line) => ({
@@ -213,14 +213,17 @@ export function ReceiptForm({
                 choice={bankChoice}
                 label="Bank"
                 labelClassName={label}
+                allowUnassigned={method === splitPayment}
               />
             ) : null}
             {method === splitPayment ? (
-              <SplitBankAmount
+              <SplitAmounts
+                className="contents"
                 value={bankAmount}
                 onChange={setBankAmount}
                 total={Math.round(applied * 100) / 100}
-                label="Bank amount"
+                cashLabel="Cash amount"
+                bankLabel="Bank amount"
                 labelClassName={label}
                 inputClassName={`${field} text-right outline-none focus:border-[#1e4bb8]`}
               />

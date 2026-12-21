@@ -1,8 +1,8 @@
 import { api, useMutation } from "../../lib/localApi";
 import { useBankChoice, usePaymentSource } from "../../components/bankChoice";
 import { BankSelect } from "../../components/BankSelect";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { splitBank, splitError, splitFromBank, type SplitDraft } from "../../components/splitPayment";
 import { PaymentSourceSelect } from "../../components/PaymentSourceSelect";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -69,10 +69,8 @@ export function ExpenseFormModal({
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
   const source = usePaymentSource(expense ?? undefined);
-  const splitBank = useBankChoice(expense?.bankName);
-  const [bankAmount, setBankAmount] = useState(
-    expense?.bankAmount && expense.bankAmount > 0 ? String(expense.bankAmount) : "",
-  );
+  const splitAccount = useBankChoice(expense?.bankName);
+  const [bankAmount, setBankAmount] = useState<SplitDraft>(() => splitFromBank(expense?.bankAmount));
   const [payee, setPayee] = useState(expense?.payee ?? "");
   const [reference, setReference] = useState(expense?.reference ?? "");
   const [description, setDescription] = useState(expense?.description ?? "");
@@ -102,7 +100,7 @@ export function ExpenseFormModal({
       return;
     }
     if (source.split) {
-      const message = splitBankError(bankAmount, Math.round(value * 100) / 100);
+      const message = splitError(bankAmount, Math.round(value * 100) / 100);
       if (message) {
         setError(message);
         return;
@@ -115,8 +113,8 @@ export function ExpenseFormModal({
       categoryId: categoryId as Id<"expenseCategories">,
       amount: value,
       paymentMethod: source.method,
-      bankName: source.split ? splitBank.bankName || undefined : source.bankName,
-      bankAmount: source.split ? Math.round(Number(bankAmount) * 100) / 100 : undefined,
+      bankName: source.split ? splitAccount.bankName || undefined : source.bankName,
+      bankAmount: source.split ? splitBank(bankAmount, Math.round(value * 100) / 100) : undefined,
       payee: payee.trim() || undefined,
       reference: reference.trim() || undefined,
       description: description.trim() || undefined,
@@ -206,14 +204,16 @@ export function ExpenseFormModal({
             <PaymentSourceSelect source={source} className={fieldClass} allowSplit />
           </label>
           {source.split ? (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-4">
               <BankSelect
-                choice={splitBank}
+                choice={splitAccount}
                 label="Paid from bank"
                 labelClassName="text-sm font-medium text-slate-800"
                 selectClassName={fieldClass}
+                allowUnassigned
               />
-              <SplitBankAmount
+              <SplitAmounts
+                className="grid grid-cols-2 gap-4"
                 value={bankAmount}
                 onChange={setBankAmount}
                 total={Number.isFinite(Number(amount)) ? Number(amount) : 0}

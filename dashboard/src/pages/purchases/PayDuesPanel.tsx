@@ -8,8 +8,8 @@ import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatDate, lineAmount, todayInput } from "../sales/format";
 import { paymentMethods, splitPayment, splitPaymentLabel, type PaymentMethod } from "../sales/options";
-import { SplitBankAmount } from "../../components/SplitBankAmount";
-import { splitBankError } from "../../components/splitPayment";
+import { SplitAmounts } from "../../components/SplitAmounts";
+import { emptySplit, splitBank, splitError, type SplitDraft } from "../../components/splitPayment";
 import { BankSelect } from "../../components/BankSelect";
 import { useBankChoice } from "../../components/bankChoice";
 import { Select } from "../../components/Select";
@@ -39,7 +39,7 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
   const [date, setDate] = useState(todayInput());
   const [method, setMethod] = useState<PaymentMethod | typeof splitPayment>("cash");
   // Split (cash + bank): the part paid by bank.
-  const [bankAmount, setBankAmount] = useState("");
+  const [bankAmount, setBankAmount] = useState<SplitDraft>(emptySplit);
   const bankChoice = useBankChoice();
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -159,7 +159,7 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
     }
     const split = method === splitPayment && paymentLines.length > 0;
     if (split) {
-      const message = splitBankError(bankAmount, roundMoney(entered));
+      const message = splitError(bankAmount, roundMoney(entered));
       if (message) {
         setError(message);
         return;
@@ -184,7 +184,7 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
         method: method === splitPayment ? "cash" : method,
         reference: "",
         bankName: method === "cash" ? "" : bankChoice.bankName,
-        bankAmount: split ? roundMoney(Number(bankAmount)) : undefined,
+        bankAmount: split ? splitBank(bankAmount, roundMoney(entered)) : undefined,
         status: "cleared",
         note: note.trim() || "Dues payment",
         lines: paymentLines,
@@ -252,7 +252,9 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
                 <option value={splitPayment}>{splitPaymentLabel}</option>
               </Select>
             </label>
-            {method !== "cash" ? <BankSelect choice={bankChoice} label="Paid from bank" /> : null}
+            {method !== "cash" ? (
+              <BankSelect choice={bankChoice} label="Paid from bank" allowUnassigned={method === splitPayment} />
+            ) : null}
             <label className="block">
               <span className="text-xs font-medium tracking-wide text-slate-500">Note</span>
               <input
@@ -450,8 +452,8 @@ export function PayDuesPanel({ partyId, onDone }: { partyId?: string; onDone?: (
           />
         </label>
         {method === splitPayment ? (
-          <SplitBankAmount
-            className="mt-3 block"
+          <SplitAmounts
+            className="mt-3 grid grid-cols-2 gap-3"
             value={bankAmount}
             onChange={(value) => {
               setBankAmount(value);
