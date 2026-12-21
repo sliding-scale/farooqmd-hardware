@@ -2,15 +2,15 @@ import { api, useQuery, useMutation } from "../../lib/localApi";
 import { SearchSelect, partyOptionsOf } from "../../components/SearchSelect";
 import { Banknote, Minus, Plus, Printer, Save, Search, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import type { Id } from "../../../../backend/convex/_generated/dataModel";
 import { formatMoney } from "../../lib/money";
 import { dateInputToMillis, errorMessage, formatQty, todayInput } from "./format";
+import { ReceiptOverlay, type Receipt } from "./ReceiptSheet";
+import { amountOf, billOf, lineRate, printReceiptNow } from "./receipt";
 import {
   bankOptionLabel,
   paymentLabel,
   paymentMethods,
-  priceListLabel,
   splitPayment,
   splitPaymentLabel,
   unassignedBankLabel,
@@ -28,42 +28,8 @@ type CartLine = {
   price: string;
 };
 
-type Receipt = {
-  number: string;
-  printedAt: number;
-  priceList: PriceList;
-  customerName: string;
-  billingAddress: string;
-  paymentLabel: string;
-  cashReceived: string;
-  // Split payment only: the bank part and the account it went into.
-  bankPaid?: number;
-  bankLabel?: string;
-  lines: CartLine[];
-  otherCharges: string;
-  discount: string;
-  notes: string;
-};
 
 const accountPrefix = "acct:";
-
-// Sizes the printed page to the receipt so roll printers don't feed a full sheet.
-function fitPrintPageToReceipt() {
-  const sheet = document.querySelector<HTMLElement>(".receipt-sheet");
-  const heightMm = sheet ? Math.ceil((sheet.scrollHeight * 25.4) / 96) + 6 : 200;
-  let style = document.getElementById("receipt-page-size");
-  if (!style) {
-    style = document.createElement("style");
-    style.id = "receipt-page-size";
-    document.head.appendChild(style);
-  }
-  style.textContent = `@page receipt { size: 80mm ${heightMm}mm; margin: 0; }`;
-}
-
-function printReceiptNow() {
-  fitPrintPageToReceipt();
-  window.print();
-}
 
 const categoryColors = [
   "bg-blue-100 text-blue-800",
@@ -73,32 +39,6 @@ const categoryColors = [
   "bg-cyan-100 text-cyan-800",
   "bg-violet-100 text-violet-800",
 ];
-
-function amountOf(value: string) {
-  if (value.trim() === "") return 0;
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount : Number.NaN;
-}
-
-function lineRate(line: CartLine) {
-  const rate = amountOf(line.price);
-  return Number.isFinite(rate) ? rate : 0;
-}
-
-function lineAmount(line: CartLine) {
-  return Math.round(line.qty * lineRate(line) * 100) / 100;
-}
-
-function billOf(lines: CartLine[], otherCharges: string, discount: string) {
-  const subtotal = Math.round(lines.reduce((sum, line) => sum + lineAmount(line), 0) * 100) / 100;
-  const charges = amountOf(otherCharges);
-  const safeCharges = Number.isFinite(charges) ? charges : 0;
-  const off = amountOf(discount);
-  const safeDiscount = Number.isFinite(off) && off > 0 ? off : 0;
-  const total = Math.max(0, Math.round((subtotal + safeCharges - safeDiscount) * 100) / 100);
-  const quantity = lines.reduce((sum, line) => sum + line.qty, 0);
-  return { subtotal, charges: safeCharges, discount: safeDiscount, total, quantity };
-}
 
 function clockLabel(date: Date) {
   const day = date.toLocaleDateString("en-GB", {
@@ -751,132 +691,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
         </div>
       </aside>
 
-      {receipt
-        ? createPortal(
-            <div className="receipt-print-root fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-slate-900/40 p-4">
-              <div className="w-[80mm] max-w-full">
-                <div className="receipt-actions mb-3 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setReceipt(null)}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
-                  >
-                    Close
-                  </button>
-                  <button
-                    type="button"
-                    onClick={printReceiptNow}
-                    className="rounded-lg bg-[#1e4bb8] px-3 py-1.5 text-sm font-medium text-white"
-                  >
-                    Print
-                  </button>
-                </div>
-                <ReceiptSheet receipt={receipt} />
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </div>
-  );
-}
-
-function ReceiptSheet({ receipt }: { receipt: Receipt }) {
-  const bill = billOf(receipt.lines, receipt.otherCharges, receipt.discount);
-  const bank = receipt.bankPaid ?? 0;
-  const cashDue = Math.max(0, Math.round((bill.total - bank) * 100) / 100);
-  const received = amountOf(receipt.cashReceived);
-  const cashGiven = receipt.cashReceived.trim() === "" || !Number.isFinite(received) ? null : received;
-  const change = cashGiven === null ? null : Math.round((cashGiven - cashDue) * 100) / 100;
-  // Cash kept for the bill: all that was due when the box was left empty, otherwise what was handed over up to that.
-  const cashTaken = cashGiven === null ? cashDue : Math.min(cashDue, cashGiven);
-  const printed = new Date(receipt.printedAt);
-  const rule = <div className="my-2 border-t border-dashed border-slate-400" />;
-  return (
-    <article className="receipt-sheet mx-auto w-[72mm] bg-white px-3 py-4 font-mono text-[11px] leading-snug text-black shadow-xl">
-      <div className="text-center">
-        <p className="text-sm font-bold uppercase tracking-wide">FarooqMD Hardware</p>
-        <p>Sales Receipt</p>
-      </div>
-      {rule}
-      <div className="space-y-0.5">
-        <Row label="Receipt" value={receipt.number} />
-        <Row
-          label="Date"
-          value={`${printed.toLocaleDateString("en-GB")} ${printed.toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}`}
-        />
-        <Row label="Customer" value={receipt.customerName} />
-        {receipt.billingAddress ? <p className="break-words">{receipt.billingAddress}</p> : null}
-        <Row label="Sale type" value={priceListLabel(receipt.priceList)} />
-        <Row label="Payment" value={receipt.paymentLabel} />
-      </div>
-      {rule}
-      <div className="space-y-1.5">
-        {receipt.lines.map((line) => (
-          <div key={line.productId}>
-            <p className="break-words">{line.name}</p>
-            <div className="flex justify-between gap-2">
-              <span>
-                {formatQty(line.qty)} x {formatMoney(lineRate(line))}
-              </span>
-              <span>{formatMoney(lineAmount(line))}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-      {rule}
-      <div className="space-y-0.5">
-        <Row label={`Subtotal (${formatQty(bill.quantity)})`} value={formatMoney(bill.subtotal)} />
-        {bill.charges !== 0 ? <Row label="Other charges" value={formatMoney(bill.charges)} /> : null}
-        {bill.discount > 0 ? <Row label="Discount" value={`-${formatMoney(bill.discount)}`} /> : null}
-        <div className="flex justify-between gap-2 pt-1 text-[13px] font-bold">
-          <span>TOTAL</span>
-          <span>{formatMoney(bill.total)}</span>
-        </div>
-        {receipt.bankPaid !== undefined ? (
-          <>
-            <Row label="Paid by bank" value={formatMoney(bank)} />
-            <Row label="Cash" value={formatMoney(cashTaken)} />
-            {cashGiven !== null && cashGiven !== cashTaken ? (
-              <Row label="Cash received" value={formatMoney(cashGiven)} />
-            ) : null}
-          </>
-        ) : null}
-        {change !== null ? (
-          <>
-            <Row label="Paid" value={formatMoney(receipt.bankPaid !== undefined ? bank + (cashGiven ?? 0) : received)} />
-            {change < 0 ? (
-              <div className="flex justify-between gap-2 font-bold">
-                <span>Balance due</span>
-                <span>{formatMoney(-change)}</span>
-              </div>
-            ) : (
-              <Row label="Change" value={formatMoney(change)} />
-            )}
-          </>
-        ) : null}
-      </div>
-      {receipt.notes.trim() ? (
-        <>
-          {rule}
-          <p className="break-words">{receipt.notes.trim()}</p>
-        </>
-      ) : null}
-      {rule}
-      <p className="text-center">Thank you for your purchase!</p>
-      <p className="text-center">Please keep this receipt.</p>
-    </article>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-2">
-      <span className="shrink-0">{label}</span>
-      <span className="min-w-0 break-words text-right">{value}</span>
+      {receipt ? <ReceiptOverlay receipt={receipt} onClose={() => setReceipt(null)} /> : null}
     </div>
   );
 }
