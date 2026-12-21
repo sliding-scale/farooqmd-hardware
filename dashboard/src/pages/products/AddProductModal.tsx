@@ -23,10 +23,12 @@ export function AddProductModal({
 }) {
   const categories = useQuery(api.categories.list);
   const brands = useQuery(api.brands.list);
+  const units = useQuery(api.units.list);
   const nextCode = useQuery(api.products.suggestSku);
   const create = useMutation(api.products.create);
   const createCategory = useMutation(api.categories.create);
   const createBrand = useMutation(api.brands.create);
+  const createUnit = useMutation(api.units.create);
   const [step, setStep] = useState<Step>("info");
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");
@@ -41,6 +43,14 @@ export function AddProductModal({
   const [salePrice, setSalePrice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // The built-in units first, then any the shop has added, without repeats.
+  const addedUnits = (units ?? [])
+    .map((row) => row.name)
+    .filter((added) => !genericUnits.some((name) => name.toLowerCase() === added.toLowerCase()))
+    .sort((a, b) => a.localeCompare(b));
+  const unitOptions = [...genericUnits, ...new Set(addedUnits)];
+  if (unit && !unitOptions.includes(unit)) unitOptions.push(unit);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -62,6 +72,16 @@ export function AddProductModal({
   async function addBrand(newName: string) {
     const id = await createBrand({ name: newName, description: "" });
     setBrandId(id);
+  }
+
+  async function addUnit(newName: string) {
+    const match = unitOptions.find((option) => option.toLowerCase() === newName.toLowerCase());
+    if (match) {
+      setUnit(match);
+      return;
+    }
+    await createUnit({ name: newName });
+    setUnit(newName);
   }
 
   const infoReady =
@@ -283,12 +303,13 @@ export function AddProductModal({
                 className={fieldClass}
               >
                 <option value="">None</option>
-                {genericUnits.map((name) => (
+                {unitOptions.map((name) => (
                   <option key={name} value={name}>
                     {name}
                   </option>
                 ))}
               </Select>
+              <InlineAddName label="Add Unit of Measure" placeholder="Unit name" onCreate={addUnit} />
             </label>
             <label className="block text-sm font-medium text-slate-800">
               Pack Size

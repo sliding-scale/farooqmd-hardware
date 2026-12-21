@@ -41,6 +41,7 @@ type Receipt = {
   bankLabel?: string;
   lines: CartLine[];
   otherCharges: string;
+  discount: string;
   notes: string;
 };
 
@@ -88,13 +89,15 @@ function lineAmount(line: CartLine) {
   return Math.round(line.qty * lineRate(line) * 100) / 100;
 }
 
-function billOf(lines: CartLine[], otherCharges: string) {
+function billOf(lines: CartLine[], otherCharges: string, discount: string) {
   const subtotal = Math.round(lines.reduce((sum, line) => sum + lineAmount(line), 0) * 100) / 100;
   const charges = amountOf(otherCharges);
   const safeCharges = Number.isFinite(charges) ? charges : 0;
-  const total = Math.max(0, Math.round((subtotal + safeCharges) * 100) / 100);
+  const off = amountOf(discount);
+  const safeDiscount = Number.isFinite(off) && off > 0 ? off : 0;
+  const total = Math.max(0, Math.round((subtotal + safeCharges - safeDiscount) * 100) / 100);
   const quantity = lines.reduce((sum, line) => sum + line.qty, 0);
-  return { subtotal, charges: safeCharges, total, quantity };
+  return { subtotal, charges: safeCharges, discount: safeDiscount, total, quantity };
 }
 
 function clockLabel(date: Date) {
@@ -162,6 +165,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
   const [bankAmount, setBankAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [otherCharges, setOtherCharges] = useState("");
+  const [discount, setDiscount] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -195,7 +199,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
     .filter((product) => categoryId === "all" || product.categoryId === categoryId)
     .filter((product) => !needle || `${product.name} ${product.sku}`.toLowerCase().includes(needle))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const bill = billOf(lines, otherCharges);
+  const bill = billOf(lines, otherCharges, discount);
   const split = paymentChoice === splitPayment;
   const splitBank = split ? amountOf(bankAmount) : 0;
   const bankPart = Number.isFinite(splitBank) ? splitBank : 0;
@@ -275,6 +279,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
   function clearCart() {
     setLines([]);
     setOtherCharges("");
+    setDiscount("");
     setCashReceived("");
     setBankAmount("");
     setNotes("");
@@ -299,6 +304,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
       bankLabel: split && splitOption ? bankOptionLabel(splitOption) : undefined,
       lines,
       otherCharges,
+      discount,
       notes,
     };
   }
@@ -322,6 +328,15 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
     const other = amountOf(otherCharges);
     if (!Number.isFinite(other) || other < 0) {
       setError("Other charges must be zero or more.");
+      return;
+    }
+    const off = amountOf(discount);
+    if (!Number.isFinite(off) || off < 0) {
+      setError("Discount must be zero or more.");
+      return;
+    }
+    if (off - (bill.subtotal + bill.charges) > 0.001) {
+      setError("Discount is larger than the bill.");
       return;
     }
     for (const line of lines) {
@@ -359,7 +374,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
         bankAccount: chosenKey,
         priceList,
         otherCharges: other,
-        discount: 0,
+        discount: off,
         discountMode: "pkr",
         source: "pos",
         cashReceived: cash,
@@ -675,6 +690,15 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
               onChange={(event) => setOtherCharges(event.target.value)}
               className="h-9 min-w-16 flex-1 rounded-lg border border-slate-200 px-2 text-right text-sm"
             />
+            <span className="shrink-0 text-slate-500">Discount (Rs.)</span>
+            <input
+              aria-label="Discount in rupees"
+              inputMode="decimal"
+              value={discount}
+              onChange={(event) => setDiscount(event.target.value)}
+              placeholder="0"
+              className="h-9 min-w-16 flex-1 rounded-lg border border-slate-200 px-2 text-right text-sm placeholder:text-slate-400"
+            />
           </div>
 
           <div className="border-b-2 border-[#1e4bb8] pb-1 text-sm">
@@ -682,6 +706,12 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
               <span>Subtotal ({formatQty(bill.quantity)})</span>
               <span>{formatMoney(bill.subtotal)}</span>
             </div>
+            {bill.discount > 0 ? (
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Discount</span>
+                <span>-{formatMoney(bill.discount)}</span>
+              </div>
+            ) : null}
           </div>
           <div className="flex items-end justify-between">
             <span className="text-sm font-medium text-slate-600">Total</span>
@@ -752,7 +782,7 @@ export function PosPage({ partyId }: { partyId?: string } = {}) {
 }
 
 function ReceiptSheet({ receipt }: { receipt: Receipt }) {
-  const bill = billOf(receipt.lines, receipt.otherCharges);
+  const bill = billOf(receipt.lines, receipt.otherCharges, receipt.discount);
   const bank = receipt.bankPaid ?? 0;
   const cashDue = Math.max(0, Math.round((bill.total - bank) * 100) / 100);
   const received = amountOf(receipt.cashReceived);
@@ -801,6 +831,7 @@ function ReceiptSheet({ receipt }: { receipt: Receipt }) {
       <div className="space-y-0.5">
         <Row label={`Subtotal (${formatQty(bill.quantity)})`} value={formatMoney(bill.subtotal)} />
         {bill.charges !== 0 ? <Row label="Other charges" value={formatMoney(bill.charges)} /> : null}
+        {bill.discount > 0 ? <Row label="Discount" value={`-${formatMoney(bill.discount)}`} /> : null}
         <div className="flex justify-between gap-2 pt-1 text-[13px] font-bold">
           <span>TOTAL</span>
           <span>{formatMoney(bill.total)}</span>

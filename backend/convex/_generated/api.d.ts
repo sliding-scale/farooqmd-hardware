@@ -28,6 +28,7 @@ import type * as purchases from "../purchases.js";
 import type * as salesReturns from "../salesReturns.js";
 import type * as search from "../search.js";
 import type * as sync from "../sync.js";
+import type * as units from "../units.js";
 import type * as users from "../users.js";
 import type * as vendorPayments from "../vendorPayments.js";
 
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   salesReturns: typeof salesReturns;
   search: typeof search;
   sync: typeof sync;
+  units: typeof units;
   users: typeof users;
   vendorPayments: typeof vendorPayments;
 }>;

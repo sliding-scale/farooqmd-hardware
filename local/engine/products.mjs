@@ -1,13 +1,10 @@
 import { all, enqueue, get, insert, patch, remove } from "../db.mjs";
 import { money, nextCode, quantity } from "./shared.mjs";
 
-const units = ["Piece", "Box", "Kg", "Meter"];
-
 function unitIdFor(name) {
   const trimmed = name?.trim();
   if (!trimmed) return undefined;
-  if (!units.includes(trimmed)) throw new Error("Choose a unit.");
-  const existing = all("units").find((unit) => unit.name === trimmed);
+  const existing = all("units").find((unit) => unit.name.toLowerCase() === trimmed.toLowerCase());
   if (existing) return existing._id;
   return insert("units", { name: trimmed }, { dirty: 0 });
 }
